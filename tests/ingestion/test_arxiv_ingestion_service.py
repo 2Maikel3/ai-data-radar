@@ -1,0 +1,157 @@
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import func, select
+
+from database.models.document import Document
+from database.models.document_identifier import DocumentIdentifier
+from database.models.document_source import DocumentSource
+from database.models.document_version import DocumentVersion
+from database.models.ingestion_run import IngestionRun
+from database.models.source import Source
+from ingestion.connectors.arxiv import ArxivRecord
+from ingestion.pipeline.arxiv_service import ArxivIngestionService
+
+
+def make_record(*, version="v1", title="A useful paper"):
+    return ArxivRecord(
+        arxiv_id="2501.01234",
+        version=version,
+        title=title,
+        abstract="An abstract for testing.",
+        abs_url="https://arxiv.org/abs/2501.01234",
+        pdf_url="https://arxiv.org/pdf/2501.01234",
+        published_at=datetime(2025, 1, 2, tzinfo=UTC),
+        updated_at=datetime(2025, 1, 3, tzinfo=UTC),
+        authors=("Ada Lovelace",),
+        categories=("cs.AI",),
+        primary_category="cs.AI",
+        doi=None,
+        journal_reference=None,
+        comment=None,
+    )
+
+
+class FakeArxivClient:
+    def __init__(self, records=None, error=None):
+        self.records = records or []
+        self.error = error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return None
+
+    def search(self, **kwargs):
+        if self.error:
+            raise self.error
+        return self.records
+
+
+def make_service(db_session, records=None, error=None):
+    return ArxivIngestionService(
+        db_session,
+        client_factory=lambda: FakeArxivClient(records=records, error=error),
+    )
+
+
+def count_rows(session, model):
+    return session.scalar(select(func.count()).select_from(model))
+
+
+def test_ingestion_creates_document_observation_and_version(db_session):
+    service = make_service(db_session, [make_record()])
+
+    result = service.run(search_query="cat:cs.AI", max_results=10)
+
+    assert result.status == "completed"
+    assert result.items_discovered == 1
+    assert result.items_created == 1
+    assert result.items_updated == 0
+    assert result.items_skipped == 0
+
+    assert count_rows(db_session, Source) == 1
+    assert count_rows(db_session, IngestionRun) == 1
+    assert count_rows(db_session, Document) == 1
+    assert count_rows(db_session, DocumentIdentifier) == 1
+    assert count_rows(db_session, DocumentSource) == 1
+    assert count_rows(db_session, DocumentVersion) == 1
+
+    document = db_session.scalar(select(Document))
+    assert document.title == "A useful paper"
+    assert document.content_type == "research"
+
+
+def test_repeated_ingestion_is_idempotent(db_session):
+    record = make_record()
+    first = make_service(db_session, [record]).run(search_query="cat:cs.AI")
+    second = make_service(db_session, [record]).run(search_query="cat:cs.AI")
+
+    assert first.status == second.status == "completed"
+    assert second.items_created == 0
+    assert second.items_updated == 0
+    assert second.items_skipped == 1
+
+    assert count_rows(db_session, Source) == 1
+    assert count_rows(db_session, Document) == 1
+    assert count_rows(db_session, DocumentIdentifier) == 1
+    assert count_rows(db_session, DocumentSource) == 1
+    assert count_rows(db_session, DocumentVersion) == 1
+    assert count_rows(db_session, IngestionRun) == 2
+
+
+def test_new_arxiv_version_updates_existing_document(db_session):
+    first = make_service(db_session, [make_record(version="v1")])
+    second = make_service(db_session, [make_record(version="v2")])
+
+    first.run(search_query="cat:cs.AI")
+    result = second.run(search_query="cat:cs.AI")
+
+    assert result.status == "completed"
+    assert result.items_created == 0
+    assert result.items_updated == 1
+    assert result.items_skipped == 0
+
+    assert count_rows(db_session, Document) == 1
+    assert count_rows(db_session, DocumentIdentifier) == 1
+    assert count_rows(db_session, DocumentSource) == 1
+    assert count_rows(db_session, DocumentVersion) == 2
+
+
+def test_changed_metadata_updates_existing_document(db_session):
+    make_service(db_session, [make_record()]).run(search_query="cat:cs.AI")
+    changed_record = make_record(title="An updated paper")
+    result = make_service(db_session, [changed_record]).run(search_query="cat:cs.AI")
+
+    assert result.items_updated == 1
+    document = db_session.scalar(select(Document))
+    assert document.title == "An updated paper"
+    assert count_rows(db_session, Document) == 1
+
+
+def test_api_failure_is_recorded_without_persisting_documents(db_session):
+    result = make_service(
+        db_session,
+        error=RuntimeError("arXiv is temporarily unavailable"),
+    ).run(search_query="cat:cs.AI")
+
+    assert result.status == "failed"
+    assert "temporarily unavailable" in result.error_message
+    assert count_rows(db_session, Document) == 0
+    assert count_rows(db_session, IngestionRun) == 1
+
+    run = db_session.scalar(select(IngestionRun))
+    assert run.status == "failed"
+    assert run.finished_at is not None
+    assert run.error_message == result.error_message
+
+
+def test_empty_search_query_is_rejected_before_creating_source(db_session):
+    service = make_service(db_session, [])
+
+    with pytest.raises(ValueError, match="search_query cannot be empty"):
+        service.run(search_query="   ")
+
+    assert count_rows(db_session, Source) == 0
+    assert count_rows(db_session, IngestionRun) == 0

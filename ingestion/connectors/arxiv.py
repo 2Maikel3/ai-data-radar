@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from typing import Any, Self
+from urllib.parse import urlparse
+from xml.etree import ElementTree
+
+import httpx
+
+ATOM_NS = "http://www.w3.org/2005/Atom"
+ARXIV_NS = "http://arxiv.org/schemas/atom"
+OPENSEARCH_NS = "http://a9.com/-/spec/opensearch/1.1/"
+NS = {"atom": ATOM_NS, "arxiv": ARXIV_NS, "opensearch": OPENSEARCH_NS}
+
+DEFAULT_API_URL = "https://export.arxiv.org/api/query"
+MAX_PAGE_SIZE = 2000
+MAX_RESULTS = 30000
+
+
+class ArxivAPIError(RuntimeError):
+    """Raised when an arXiv API request or response is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class ArxivRecord:
+    """Normalized metadata for one arXiv paper."""
+
+    arxiv_id: str
+    version: str
+    title: str
+    abstract: str
+    abs_url: str
+    pdf_url: str | None
+    published_at: datetime
+    updated_at: datetime
+    authors: tuple[str, ...]
+    categories: tuple[str, ...]
+    primary_category: str | None
+    doi: str | None
+    journal_reference: str | None
+    comment: str | None
+
+    def to_metadata(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["published_at"] = self.published_at.isoformat()
+        data["updated_at"] = self.updated_at.isoformat()
+        data["authors"] = list(self.authors)
+        data["categories"] = list(self.categories)
+        return data
+
+
+def _text(element: ElementTree.Element, path: str) -> str | None:
+    node = element.find(path, NS)
+    if node is None or node.text is None:
+        return None
+    return " ".join(node.text.split())
+
+
+def _parse_datetime(value: str | None, field: str) -> datetime:
+    if not value:
+        raise ArxivAPIError(f"arXiv entry is missing required field: {field}")
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ArxivAPIError(f"Invalid arXiv datetime in {field}: {value}") from exc
+
+
+def parse_entry(entry: ElementTree.Element) -> ArxivRecord:
+    entry_url = _text(entry, "atom:id")
+    if not entry_url:
+        raise ArxivAPIError("arXiv entry is missing its id")
+
+    raw_id = urlparse(entry_url).path.rstrip("/").split("/")[-1]
+    version_match = re.search(r"(v\d+)$", raw_id)
+    version = version_match.group(1) if version_match else "v1"
+    arxiv_id = raw_id[: -len(version)] if version_match else raw_id
+    if not arxiv_id:
+        raise ArxivAPIError(f"Invalid arXiv identifier: {entry_url}")
+
+    title = _text(entry, "atom:title")
+    abstract = _text(entry, "atom:summary")
+    if not title or abstract is None:
+        raise ArxivAPIError(f"arXiv entry {arxiv_id} is missing title or abstract")
+
+    published_at = _parse_datetime(_text(entry, "atom:published"), "published")
+    updated_at = _parse_datetime(_text(entry, "atom:updated"), "updated")
+    authors = tuple(
+        " ".join((node.text or "").split())
+        for node in entry.findall("atom:author/atom:name", NS)
+        if node.text and node.text.strip()
+    )
+    categories = tuple(
+        category.attrib["term"]
+        for category in entry.findall("atom:category", NS)
+        if category.attrib.get("term")
+    )
+    primary_node = entry.find("arxiv:primary_category", NS)
+    primary_category = (
+        primary_node.attrib.get("term") if primary_node is not None else None
+    )
+
+    pdf_url = None
+    for link in entry.findall("atom:link", NS):
+        if (
+            link.attrib.get("title") == "pdf"
+            or link.attrib.get("type") == "application/pdf"
+        ):
+            pdf_url = link.attrib.get("href")
+            break
+
+    return ArxivRecord(
+        arxiv_id=arxiv_id,
+        version=version,
+        title=title,
+        abstract=abstract,
+        abs_url=f"https://arxiv.org/abs/{arxiv_id}",
+        pdf_url=pdf_url,
+        published_at=published_at,
+        updated_at=updated_at,
+        authors=authors,
+        categories=categories,
+        primary_category=primary_category,
+        doi=_text(entry, "arxiv:doi"),
+        journal_reference=_text(entry, "arxiv:journal_ref"),
+        comment=_text(entry, "arxiv:comment"),
+    )
+
+
+def parse_feed(xml_content: str | bytes) -> list[ArxivRecord]:
+    try:
+        root = ElementTree.fromstring(xml_content)
+    except ElementTree.ParseError as exc:
+        raise ArxivAPIError("arXiv returned malformed Atom XML") from exc
+    return [parse_entry(entry) for entry in root.findall("atom:entry", NS)]
+
+
+class ArxivClient:
+    """Synchronous client for the official arXiv Atom API."""
+
+    def __init__(
+        self,
+        *,
+        api_url: str = DEFAULT_API_URL,
+        page_size: int = 100,
+        timeout: float = 30.0,
+        delay_seconds: float = 3.0,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        if not 1 <= page_size <= MAX_PAGE_SIZE:
+            raise ValueError(f"page_size must be between 1 and {MAX_PAGE_SIZE}")
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+        if delay_seconds < 0:
+            raise ValueError("delay_seconds cannot be negative")
+
+        self.api_url = api_url
+        self.page_size = page_size
+        self.delay_seconds = delay_seconds
+        self._owns_client = http_client is None
+        self._client = http_client or httpx.Client(
+            timeout=timeout,
+            headers={"User-Agent": "AI-Data-Radar/0.1 (metadata research client)"},
+        )
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.close()
+
+    def search(
+        self,
+        search_query: str,
+        *,
+        max_results: int = 100,
+        start: int = 0,
+        sort_by: str = "submittedDate",
+        sort_order: str = "descending",
+    ) -> list[ArxivRecord]:
+        if not search_query.strip():
+            raise ValueError("search_query cannot be empty")
+        if not 1 <= max_results <= MAX_RESULTS:
+            raise ValueError(f"max_results must be between 1 and {MAX_RESULTS}")
+        if start < 0:
+            raise ValueError("start cannot be negative")
+        if sort_by not in {"relevance", "lastUpdatedDate", "submittedDate"}:
+            raise ValueError("Unsupported sort_by value")
+        if sort_order not in {"ascending", "descending"}:
+            raise ValueError("sort_order must be ascending or descending")
+
+        records: list[ArxivRecord] = []
+        current_start = start
+
+        while len(records) < max_results:
+            requested = min(self.page_size, max_results - len(records))
+            params = {
+                "search_query": search_query,
+                "start": current_start,
+                "max_results": requested,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+            }
+            try:
+                response = self._client.get(self.api_url, params=params)
+                response.raise_for_status()
+                page = parse_feed(response.content)
+            except httpx.HTTPError as exc:
+                raise ArxivAPIError(f"arXiv API request failed: {exc}") from exc
+
+            records.extend(page)
+            if len(page) < requested:
+                break
+            current_start += len(page)
+            if len(records) < max_results and self.delay_seconds:
+                time.sleep(self.delay_seconds)
+
+        return records[:max_results]

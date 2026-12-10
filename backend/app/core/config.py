@@ -1,0 +1,23 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "AI & Data Radar"
+    app_env: str = "development"
+    app_debug: bool = True
+
+    backend_host: str = "127.0.0.1"
+    backend_port: int = 8000
+
+    database_url: str = "sqlite:///./storage/ai_data_radar.db"
+
+    log_level: str = "INFO"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()
