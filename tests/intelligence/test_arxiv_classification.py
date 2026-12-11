@@ -6,14 +6,14 @@ from database.repositories.document_category_repository import (
     DocumentCategoryRepository,
 )
 from database.repositories.document_repository import DocumentRepository
-from intelligence.classification.arxiv_classifier import (
-    CLASSIFICATION_METHOD,
-    ArxivCategoryClassifier,
-    sync_taxonomy,
-)
 from intelligence.classification.arxiv_mapping import (
     ARXIV_CATEGORY_TO_TAXONOMY,
     map_arxiv_categories,
+)
+from intelligence.classification.rule_based import (
+    CLASSIFICATION_METHOD,
+    ArxivCategoryClassifier,
+    sync_taxonomy,
 )
 from intelligence.classification.taxonomy import TAXONOMY, taxonomy_by_slug
 

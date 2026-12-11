@@ -1,4 +1,4 @@
-"""Rule-based classification of documents from their arXiv categories.
+"""Rule-based taxonomy assignment (arXiv categories, source mappings).
 
 No AI involved: this is a deterministic lookup, so it can run inside the
 ingestion transaction. Repositories only flush; callers own the commit.
@@ -69,23 +69,26 @@ def sync_taxonomy(session: Session) -> TaxonomySyncResult:
     return TaxonomySyncResult(created=created, updated=updated)
 
 
-class ArxivCategoryClassifier:
-    """Assign taxonomy categories to a document from its arXiv codes."""
+class TaxonomyAssigner:
+    """Keep a document's assignments of one rule-based method in sync.
 
-    def __init__(self, session: Session) -> None:
+    Assignments made by other methods (manual, AI) are never touched.
+    """
+
+    def __init__(self, session: Session, method: str) -> None:
         self.session = session
+        self.method = method
         self.categories = CategoryRepository(session)
         self.assignments = DocumentCategoryRepository(session)
         self._ids_by_slug: dict[str, UUID] | None = None
 
-    def classify(self, document_id: UUID, arxiv_categories: Iterable[str]) -> bool:
-        """Make the document's mapping-based categories match its arXiv codes.
+    def assign(self, document_id: UUID, slugs: Iterable[str]) -> bool:
+        """Make the method's assignments equal ``slugs``. True when changed.
 
-        Assignments made by other methods (manual, AI) are never touched.
-        Returns True when anything changed.
+        Raises ``KeyError`` for a slug missing from the taxonomy.
         """
         ids_by_slug = self._category_ids()
-        desired = {ids_by_slug[slug] for slug in map_arxiv_categories(arxiv_categories)}
+        desired = {ids_by_slug[slug] for slug in slugs}
 
         current = {
             assignment.category_id: assignment
@@ -95,7 +98,7 @@ class ArxivCategoryClassifier:
 
         for category_id, assignment in current.items():
             if (
-                assignment.classification_method == CLASSIFICATION_METHOD
+                assignment.classification_method == self.method
                 and category_id not in desired
             ):
                 self.assignments.remove(document_id, category_id)
@@ -105,7 +108,7 @@ class ArxivCategoryClassifier:
             self.assignments.assign(
                 document_id=document_id,
                 category_id=category_id,
-                classification_method=CLASSIFICATION_METHOD,
+                classification_method=self.method,
                 confidence=None,
             )
             changed = True
@@ -120,3 +123,15 @@ class ArxivCategoryClassifier:
                 for category in self.categories.list_categories()
             }
         return self._ids_by_slug
+
+
+class ArxivCategoryClassifier:
+    """Assign taxonomy categories to a document from its arXiv codes."""
+
+    def __init__(self, session: Session) -> None:
+        self._assigner = TaxonomyAssigner(session, CLASSIFICATION_METHOD)
+
+    def classify(self, document_id: UUID, arxiv_categories: Iterable[str]) -> bool:
+        return self._assigner.assign(
+            document_id, map_arxiv_categories(arxiv_categories)
+        )

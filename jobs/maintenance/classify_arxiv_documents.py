@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from database.models.document import Document
 from database.models.document_identifier import DocumentIdentifier
-from intelligence.classification.arxiv_classifier import (
+from intelligence.classification.rule_based import (
     ArxivCategoryClassifier,
     sync_taxonomy,
 )

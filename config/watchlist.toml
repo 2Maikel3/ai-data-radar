@@ -1,0 +1,82 @@
+# Projects the radar follows. Edit freely; each run reads this file.
+# `categories` are slugs from intelligence/classification/taxonomy.py.
+
+[[github]]
+repo = "pytorch/pytorch"
+categories = ["machine-learning"]
+
+[[github]]
+repo = "huggingface/transformers"
+categories = ["machine-learning", "natural-language-processing"]
+
+[[github]]
+repo = "vllm-project/vllm"
+categories = ["natural-language-processing", "distributed-computing"]
+
+[[github]]
+repo = "ollama/ollama"
+categories = ["natural-language-processing"]
+
+[[github]]
+repo = "langchain-ai/langchain"
+categories = ["natural-language-processing", "multi-agent-systems"]
+
+[[github]]
+repo = "anthropics/anthropic-sdk-python"
+categories = ["natural-language-processing"]
+
+[[github]]
+repo = "openai/openai-python"
+categories = ["natural-language-processing"]
+
+[[github]]
+repo = "scikit-learn/scikit-learn"
+categories = ["machine-learning"]
+
+[[github]]
+repo = "mlflow/mlflow"
+categories = ["machine-learning", "software-engineering"]
+
+[[github]]
+repo = "ray-project/ray"
+categories = ["distributed-computing", "machine-learning"]
+
+[[github]]
+repo = "apache/spark"
+categories = ["distributed-computing", "data-engineering"]
+
+[[github]]
+repo = "apache/airflow"
+categories = ["data-engineering"]
+
+[[github]]
+repo = "dbt-labs/dbt-core"
+categories = ["data-engineering"]
+
+[[github]]
+repo = "duckdb/duckdb"
+categories = ["databases"]
+
+[[github]]
+repo = "pola-rs/polars"
+categories = ["data-engineering", "data-science"]
+
+[[github]]
+repo = "apache/arrow"
+categories = ["data-engineering"]
+
+[[github]]
+repo = "delta-io/delta"
+categories = ["databases", "data-engineering"]
+
+[[github]]
+repo = "fastapi/fastapi"
+categories = ["software-engineering"]
+
+[[github]]
+repo = "pydantic/pydantic"
+categories = ["software-engineering"]
+
+[[github]]
+repo = "astral-sh/uv"
+categories = ["software-engineering"]

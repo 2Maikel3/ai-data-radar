@@ -26,7 +26,7 @@ from database.repositories.ingestion_run_repository import (
 )
 from database.repositories.source_repository import SourceRepository
 from ingestion.connectors.arxiv import ArxivClient, ArxivRecord
-from intelligence.classification.arxiv_classifier import ArxivCategoryClassifier
+from intelligence.classification.rule_based import ArxivCategoryClassifier
 
 
 class ArxivSearchClient(Protocol):

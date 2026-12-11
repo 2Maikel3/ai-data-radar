@@ -23,6 +23,8 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
+from ingestion.pipeline.github_releases_service import GithubReleasesIngestionService
+from ingestion.sources.watchlist import DEFAULT_WATCHLIST_PATH, load_watchlist
 
 logger = logging.getLogger("jobs.ingestion.daily")
 
@@ -75,6 +77,24 @@ def arxiv_task(max_results: int) -> IngestionTask:
     return run
 
 
+def github_releases_task(watchlist_path: Path) -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        repos = load_watchlist(watchlist_path).github
+        result = GithubReleasesIngestionService(session).run(repos)
+        summary = (
+            f"repos={len(repos)} discovered={result.items_discovered} "
+            f"created={result.items_created} updated={result.items_updated} "
+            f"skipped={result.items_skipped}"
+        )
+        if result.error_message:
+            summary += f" error={result.error_message}"
+        return TaskOutcome(
+            name="github_releases", status=result.status, summary=summary
+        )
+
+    return run
+
+
 def run_tasks(
     tasks: list[tuple[str, IngestionTask]],
     session_factory: Callable[[], Session],
@@ -114,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         "--arxiv-max-results", type=int, default=DEFAULT_ARXIV_MAX_RESULTS
     )
     parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
+    parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -125,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
 
     tasks: list[tuple[str, IngestionTask]] = [
         ("arxiv", arxiv_task(args.arxiv_max_results)),
+        ("github_releases", github_releases_task(args.watchlist)),
     ]
 
     with single_instance_lock(args.lock_path) as acquired:

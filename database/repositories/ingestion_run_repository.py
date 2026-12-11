@@ -11,7 +11,9 @@ from database.models.ingestion_run import IngestionRun
 class IngestionRunRepository:
     """Persistence operations for ingestion runs."""
 
-    TERMINAL_STATUSES: ClassVar[frozenset[str]] = {"completed", "failed"}
+    TERMINAL_STATUSES: ClassVar[frozenset[str]] = frozenset(
+        {"completed", "partial", "failed"}
+    )
 
     def __init__(self, session: Session) -> None:
         self.session = session
