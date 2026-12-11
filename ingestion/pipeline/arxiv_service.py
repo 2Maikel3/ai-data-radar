@@ -26,6 +26,7 @@ from database.repositories.ingestion_run_repository import (
 )
 from database.repositories.source_repository import SourceRepository
 from ingestion.connectors.arxiv import ArxivClient, ArxivRecord
+from intelligence.classification.arxiv_classifier import ArxivCategoryClassifier
 
 
 class ArxivSearchClient(Protocol):
@@ -126,8 +127,9 @@ class ArxivIngestionService:
             }
 
             with self.session.begin():
+                classifier = ArxivCategoryClassifier(self.session)
                 for record in records:
-                    outcome = self._persist_record(source.id, record)
+                    outcome = self._persist_record(source.id, record, classifier)
                     counts[outcome] += 1
 
                 self.sources.update(
@@ -199,7 +201,12 @@ class ArxivIngestionService:
             configuration={},
         )
 
-    def _persist_record(self, source_id: UUID, record: ArxivRecord) -> str:
+    def _persist_record(
+        self,
+        source_id: UUID,
+        record: ArxivRecord,
+        classifier: ArxivCategoryClassifier,
+    ) -> str:
         metadata = record.to_metadata()
         document = self.identifiers.get_document_by_identifier(
             identifier_type=self.IDENTIFIER_TYPE,
@@ -269,9 +276,11 @@ class ArxivIngestionService:
                 version_metadata=metadata,
             )
 
+        reclassified = classifier.classify(document.id, record.categories)
+
         if is_new_document:
             return "items_created"
-        if changed or new_version:
+        if changed or new_version or reclassified:
             return "items_updated"
         return "items_skipped"
 

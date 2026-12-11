@@ -126,11 +126,12 @@ Fields:
 
 ### categories
 
-Technology taxonomy.
+Technology taxonomy. Defined in code (`intelligence/classification/taxonomy.py`) and upserted by slug.
 
 Fields:
 
 - id
+- slug (unique, stable key; names may change)
 - name
 - parent_id
 - description
@@ -145,6 +146,8 @@ Fields:
 - category_id
 - classification_method
 - confidence
+
+`classification_method = "arxiv_category_mapping"` marks deterministic assignments from arXiv subject codes (`intelligence/classification/arxiv_mapping.py`); confidence stays NULL. Re-classification only replaces assignments of that method.
 
 ### entities
 

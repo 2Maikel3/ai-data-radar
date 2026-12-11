@@ -15,11 +15,13 @@ class CategoryRepository:
     def create(
         self,
         *,
+        slug: str,
         name: str,
         parent_id: UUID | None = None,
         description: str | None = None,
     ) -> Category:
         category = Category(
+            slug=slug,
             name=name,
             parent_id=parent_id,
             description=description,
@@ -30,6 +32,10 @@ class CategoryRepository:
 
     def get_by_id(self, category_id: UUID) -> Category | None:
         return self.session.get(Category, category_id)
+
+    def get_by_slug(self, slug: str) -> Category | None:
+        statement = select(Category).where(Category.slug == slug)
+        return self.session.scalars(statement).one_or_none()
 
     def list_categories(
         self,

@@ -52,6 +52,15 @@ class DocumentCategoryRepository:
         )
         return list(self.session.scalars(statement).all())
 
+    def remove(self, document_id: UUID, category_id: UUID) -> bool:
+        classification = self.get(document_id, category_id)
+        if classification is None:
+            return False
+
+        self.session.delete(classification)
+        self.session.flush()
+        return True
+
     def list_by_category(
         self,
         category_id: UUID,

@@ -3,7 +3,9 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import func, select
 
+from database.models.category import Category
 from database.models.document import Document
+from database.models.document_category import DocumentCategory
 from database.models.document_identifier import DocumentIdentifier
 from database.models.document_source import DocumentSource
 from database.models.document_version import DocumentVersion
@@ -13,7 +15,13 @@ from ingestion.connectors.arxiv import ArxivRecord
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 
 
-def make_record(*, version="v1", title="A useful paper", arxiv_id="2501.01234"):
+def make_record(
+    *,
+    version="v1",
+    title="A useful paper",
+    arxiv_id="2501.01234",
+    categories=("cs.AI",),
+):
     return ArxivRecord(
         arxiv_id=arxiv_id,
         version=version,
@@ -24,8 +32,8 @@ def make_record(*, version="v1", title="A useful paper", arxiv_id="2501.01234"):
         published_at=datetime(2025, 1, 2, tzinfo=UTC),
         updated_at=datetime(2025, 1, 3, tzinfo=UTC),
         authors=("Ada Lovelace",),
-        categories=("cs.AI",),
-        primary_category="cs.AI",
+        categories=categories,
+        primary_category=categories[0] if categories else None,
         doi=None,
         journal_reference=None,
         comment=None,
@@ -191,3 +199,39 @@ def test_record_without_version_creates_no_version_row(db_session):
     assert replay.items_skipped == 1
     assert count_rows(db_session, Document) == 1
     assert count_rows(db_session, DocumentVersion) == 0
+
+
+def classified_slugs(session):
+    statement = (
+        select(Category.slug)
+        .join(DocumentCategory, DocumentCategory.category_id == Category.id)
+        .order_by(Category.slug)
+    )
+    return list(session.scalars(statement))
+
+
+def test_ingestion_classifies_documents_from_arxiv_categories(db_session):
+    record = make_record(categories=("cs.CL", "cs.LG", "q-bio.NC"))
+
+    first = make_service(db_session, [record]).run(search_query="cat:cs.CL")
+    second = make_service(db_session, [record]).run(search_query="cat:cs.CL")
+
+    assert first.items_created == 1
+    assert second.items_skipped == 1
+    assert classified_slugs(db_session) == [
+        "machine-learning",
+        "natural-language-processing",
+    ]
+
+
+def test_changed_arxiv_categories_update_classification(db_session):
+    make_service(db_session, [make_record(categories=("cs.AI",))]).run(
+        search_query="cat:cs.AI"
+    )
+
+    result = make_service(db_session, [make_record(categories=("cs.CV",))]).run(
+        search_query="cat:cs.AI"
+    )
+
+    assert result.items_updated == 1
+    assert classified_slugs(db_session) == ["computer-vision"]

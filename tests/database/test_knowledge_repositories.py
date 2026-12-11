@@ -29,8 +29,9 @@ def create_document(db_session, title="Test document"):
 def test_category_hierarchy(db_session):
     repository = CategoryRepository(db_session)
 
-    parent = repository.create(name="Machine Learning")
+    parent = repository.create(slug="machine-learning", name="Machine Learning")
     child = repository.create(
+        slug="deep-learning",
         name="Deep Learning",
         parent_id=parent.id,
     )
@@ -42,7 +43,7 @@ def test_category_hierarchy(db_session):
 
 def test_update_category(db_session):
     repository = CategoryRepository(db_session)
-    category = repository.create(name="AI")
+    category = repository.create(slug="ai", name="AI")
 
     updated = repository.update(
         category.id,
@@ -56,7 +57,7 @@ def test_update_category(db_session):
 
 def test_category_update_rejects_invalid_fields(db_session):
     repository = CategoryRepository(db_session)
-    category = repository.create(name="AI")
+    category = repository.create(slug="ai", name="AI")
 
     with pytest.raises(ValueError):
         repository.update(category.id, id=uuid4())
@@ -64,7 +65,7 @@ def test_category_update_rejects_invalid_fields(db_session):
 
 def test_document_category_assignment(db_session):
     document = create_document(db_session)
-    category = CategoryRepository(db_session).create(name="AI")
+    category = CategoryRepository(db_session).create(slug="ai", name="AI")
     repository = DocumentCategoryRepository(db_session)
 
     classification = repository.assign(
@@ -84,7 +85,7 @@ def test_document_category_assignment(db_session):
 
 def test_duplicate_document_category_is_rejected(db_session):
     document = create_document(db_session)
-    category = CategoryRepository(db_session).create(name="AI")
+    category = CategoryRepository(db_session).create(slug="ai", name="AI")
     repository = DocumentCategoryRepository(db_session)
 
     repository.assign(

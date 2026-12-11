@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base
@@ -12,8 +12,13 @@ if TYPE_CHECKING:
 
 class Category(Base):
     __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("slug", name="uq_categories_slug"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+
+    # Stable, human-readable key used by code and mappings. Names may change;
+    # slugs must not.
+    slug: Mapped[str] = mapped_column(String(100), nullable=False)
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
 
