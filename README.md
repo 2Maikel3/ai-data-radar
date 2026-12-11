@@ -48,6 +48,10 @@ monitor, understand and organize relevant developments in:
 
 ## Development status
 
-Current milestone: Foundation & Architecture.
+Implemented (local, SQLite):
 
-No production functionality has been implemented yet.
+- arXiv, GitHub Releases (watch list in `config/watchlist.toml`) and Hugging Face trending-models ingestion, with provenance and idempotent replay.
+- Rule-based classification into the internal taxonomy (no AI).
+- Daily entry point: `python -m jobs.ingestion.daily`. To schedule it with launchd: `scripts/launchd/install_daily_ingestion.sh [HOUR] [MINUTE]`.
+
+Not implemented yet: AI enrichment and digests, frontend, search, backups.

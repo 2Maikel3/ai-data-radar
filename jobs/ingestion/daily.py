@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 from ingestion.pipeline.github_releases_service import GithubReleasesIngestionService
+from ingestion.pipeline.huggingface_service import HuggingFaceIngestionService
 from ingestion.sources.watchlist import DEFAULT_WATCHLIST_PATH, load_watchlist
 
 logger = logging.getLogger("jobs.ingestion.daily")
@@ -95,6 +96,20 @@ def github_releases_task(watchlist_path: Path) -> IngestionTask:
     return run
 
 
+def huggingface_task(limit: int) -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        result = HuggingFaceIngestionService(session).run(limit=limit)
+        summary = (
+            f"discovered={result.items_discovered} created={result.items_created} "
+            f"updated={result.items_updated} skipped={result.items_skipped}"
+        )
+        if result.error_message:
+            summary += f" error={result.error_message}"
+        return TaskOutcome(name="huggingface", status=result.status, summary=summary)
+
+    return run
+
+
 def run_tasks(
     tasks: list[tuple[str, IngestionTask]],
     session_factory: Callable[[], Session],
@@ -135,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
+    parser.add_argument("--huggingface-limit", type=int, default=30)
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -147,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     tasks: list[tuple[str, IngestionTask]] = [
         ("arxiv", arxiv_task(args.arxiv_max_results)),
         ("github_releases", github_releases_task(args.watchlist)),
+        ("huggingface", huggingface_task(args.huggingface_limit)),
     ]
 
     with single_instance_lock(args.lock_path) as acquired:
