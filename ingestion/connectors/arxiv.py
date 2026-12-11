@@ -208,7 +208,8 @@ class ArxivClient:
         *,
         api_url: str = DEFAULT_API_URL,
         page_size: int = 100,
-        timeout: float = 30.0,
+        # arXiv deep pages can take well over 30s under load.
+        timeout: float = 90.0,
         delay_seconds: float = 3.0,
         http_client: httpx.Client | None = None,
     ) -> None:
