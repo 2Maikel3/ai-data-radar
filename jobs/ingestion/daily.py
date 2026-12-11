@@ -1,0 +1,140 @@
+"""Daily ingestion entry point, meant to be started by launchd.
+
+Runs every configured ingestion task in sequence (one SQLite writer), each in
+its own session so one failing source does not block the others. A file lock
+prevents two overlapping runs. Exit code is non-zero if any task failed.
+
+Usage:
+    python -m jobs.ingestion.daily
+    python -m jobs.ingestion.daily --arxiv-max-results 50
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import logging
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from ingestion.pipeline.arxiv_service import ArxivIngestionService
+
+logger = logging.getLogger("jobs.ingestion.daily")
+
+DEFAULT_LOCK_PATH = Path("storage/daily_ingestion.lock")
+
+# Subject areas relevant to AI, ML, data science/engineering and software.
+ARXIV_DAILY_CATEGORIES = (
+    "cs.AI",
+    "cs.LG",
+    "stat.ML",
+    "cs.CL",
+    "cs.CV",
+    "cs.IR",
+    "cs.MA",
+    "cs.DB",
+    "cs.DC",
+    "cs.SE",
+)
+DEFAULT_ARXIV_MAX_RESULTS = 300
+
+
+def arxiv_daily_query(categories: tuple[str, ...] = ARXIV_DAILY_CATEGORIES) -> str:
+    return " OR ".join(f"cat:{category}" for category in categories)
+
+
+@dataclass(frozen=True, slots=True)
+class TaskOutcome:
+    name: str
+    status: str
+    summary: str
+
+
+IngestionTask = Callable[[Session], TaskOutcome]
+
+
+def arxiv_task(max_results: int) -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        result = ArxivIngestionService(session).run(
+            search_query=arxiv_daily_query(),
+            max_results=max_results,
+        )
+        summary = (
+            f"discovered={result.items_discovered} created={result.items_created} "
+            f"updated={result.items_updated} skipped={result.items_skipped}"
+        )
+        if result.error_message:
+            summary += f" error={result.error_message}"
+        return TaskOutcome(name="arxiv", status=result.status, summary=summary)
+
+    return run
+
+
+def run_tasks(
+    tasks: list[tuple[str, IngestionTask]],
+    session_factory: Callable[[], Session],
+) -> list[TaskOutcome]:
+    outcomes: list[TaskOutcome] = []
+    for name, task in tasks:
+        try:
+            with session_factory() as session:
+                outcome = task(session)
+        except Exception as exc:
+            logger.exception("Task %s crashed", name)
+            outcome = TaskOutcome(name=name, status="failed", summary=str(exc))
+        logger.info("%s: %s %s", outcome.name, outcome.status, outcome.summary)
+        outcomes.append(outcome)
+    return outcomes
+
+
+@contextmanager
+def single_instance_lock(path: Path) -> Iterator[bool]:
+    """Yield True if the lock was acquired, False if another run holds it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--arxiv-max-results", type=int, default=DEFAULT_ARXIV_MAX_RESULTS
+    )
+    parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+    from database.session import SessionLocal
+
+    tasks: list[tuple[str, IngestionTask]] = [
+        ("arxiv", arxiv_task(args.arxiv_max_results)),
+    ]
+
+    with single_instance_lock(args.lock_path) as acquired:
+        if not acquired:
+            logger.warning("Another daily ingestion is running; exiting")
+            return 0
+        outcomes = run_tasks(tasks, SessionLocal)
+
+    return 0 if all(outcome.status == "completed" for outcome in outcomes) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
