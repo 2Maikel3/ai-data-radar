@@ -254,11 +254,12 @@ class ArxivIngestionService:
                 source_metadata=metadata,
             )
 
-        version = self.versions.get_by_identifier(
-            document.id,
-            record.version,
+        # Without an explicit version suffix the version is unknown: record
+        # no version rather than inventing one.
+        new_version = (
+            record.version is not None
+            and self.versions.get_by_identifier(document.id, record.version) is None
         )
-        new_version = version is None
         if new_version:
             self.versions.create(
                 document_id=document.id,

@@ -20,8 +20,73 @@ MAX_PAGE_SIZE = 2000
 MAX_RESULTS = 30000
 
 
+ARXIV_URL_PATH_PREFIXES = ("/abs/", "/pdf/")
+
+# Modern scheme (April 2007 onwards): YYMM.NNNN (until 2014) or YYMM.NNNNN.
+_MODERN_ID_RE = re.compile(r"(?P<base>\d{4}\.\d{4,5})(?:v(?P<version>\d+))?")
+# Classic scheme (before April 2007): archive[.SUBJECT-CLASS]/YYMMNNN,
+# e.g. hep-th/9901001 or math.GT/0309136. The subject class is not part of
+# the canonical identifier.
+_CLASSIC_ID_RE = re.compile(
+    r"(?P<archive>[A-Za-z]+(?:-[A-Za-z]+)*)"
+    r"(?:\.[A-Za-z]+(?:-[A-Za-z]+)*)?"
+    r"/(?P<number>\d{7})(?:v(?P<version>\d+))?"
+)
+
+
 class ArxivAPIError(RuntimeError):
     """Raised when an arXiv API request or response is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class ArxivIdentifier:
+    """A normalized arXiv identifier.
+
+    ``base_id`` is the version-less canonical identity of the paper (for
+    example ``2501.01234`` or ``hep-th/9901001``). ``version`` is the
+    explicit version suffix (``v2``) or ``None`` when the input had none.
+    ``raw`` is the unmodified input, kept for provenance.
+    """
+
+    base_id: str
+    version: str | None
+    raw: str
+
+
+def normalize_arxiv_identifier(value: str) -> ArxivIdentifier:
+    """Normalize a bare arXiv id, an ``arXiv:`` id, or an abs/pdf URL.
+
+    Raises ``ArxivAPIError`` when the value is not a recognizable arXiv
+    identifier, instead of guessing.
+    """
+    raw = value
+    candidate = value.strip()
+
+    if "://" in candidate:
+        path = urlparse(candidate).path
+        for prefix in ARXIV_URL_PATH_PREFIXES:
+            if path.startswith(prefix):
+                candidate = path[len(prefix) :]
+                break
+        else:
+            raise ArxivAPIError(f"Invalid arXiv identifier: {raw}")
+        candidate = candidate.rstrip("/").removesuffix(".pdf")
+    elif candidate[:6].lower() == "arxiv:":
+        candidate = candidate[6:]
+
+    if match := _MODERN_ID_RE.fullmatch(candidate):
+        base_id = match.group("base")
+    elif match := _CLASSIC_ID_RE.fullmatch(candidate):
+        base_id = f"{match.group('archive').lower()}/{match.group('number')}"
+    else:
+        raise ArxivAPIError(f"Invalid arXiv identifier: {raw}")
+
+    version_number = match.group("version")
+    version = f"v{int(version_number)}" if version_number is not None else None
+    if version == "v0":
+        raise ArxivAPIError(f"Invalid arXiv identifier version: {raw}")
+
+    return ArxivIdentifier(base_id=base_id, version=version, raw=raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +94,7 @@ class ArxivRecord:
     """Normalized metadata for one arXiv paper."""
 
     arxiv_id: str
-    version: str
+    version: str | None
     title: str
     abstract: str
     abs_url: str
@@ -42,6 +107,7 @@ class ArxivRecord:
     doi: str | None
     journal_reference: str | None
     comment: str | None
+    raw_identifier: str | None = None
 
     def to_metadata(self) -> dict[str, Any]:
         data = asdict(self)
@@ -73,12 +139,8 @@ def parse_entry(entry: ElementTree.Element) -> ArxivRecord:
     if not entry_url:
         raise ArxivAPIError("arXiv entry is missing its id")
 
-    raw_id = urlparse(entry_url).path.rstrip("/").split("/")[-1]
-    version_match = re.search(r"(v\d+)$", raw_id)
-    version = version_match.group(1) if version_match else "v1"
-    arxiv_id = raw_id[: -len(version)] if version_match else raw_id
-    if not arxiv_id:
-        raise ArxivAPIError(f"Invalid arXiv identifier: {entry_url}")
+    identifier = normalize_arxiv_identifier(entry_url)
+    arxiv_id = identifier.base_id
 
     title = _text(entry, "atom:title")
     abstract = _text(entry, "atom:summary")
@@ -113,7 +175,7 @@ def parse_entry(entry: ElementTree.Element) -> ArxivRecord:
 
     return ArxivRecord(
         arxiv_id=arxiv_id,
-        version=version,
+        version=identifier.version,
         title=title,
         abstract=abstract,
         abs_url=f"https://arxiv.org/abs/{arxiv_id}",
@@ -126,6 +188,7 @@ def parse_entry(entry: ElementTree.Element) -> ArxivRecord:
         doi=_text(entry, "arxiv:doi"),
         journal_reference=_text(entry, "arxiv:journal_ref"),
         comment=_text(entry, "arxiv:comment"),
+        raw_identifier=identifier.raw,
     )
 
 

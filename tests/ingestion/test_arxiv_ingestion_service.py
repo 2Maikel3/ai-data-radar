@@ -13,14 +13,14 @@ from ingestion.connectors.arxiv import ArxivRecord
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 
 
-def make_record(*, version="v1", title="A useful paper"):
+def make_record(*, version="v1", title="A useful paper", arxiv_id="2501.01234"):
     return ArxivRecord(
-        arxiv_id="2501.01234",
+        arxiv_id=arxiv_id,
         version=version,
         title=title,
         abstract="An abstract for testing.",
-        abs_url="https://arxiv.org/abs/2501.01234",
-        pdf_url="https://arxiv.org/pdf/2501.01234",
+        abs_url=f"https://arxiv.org/abs/{arxiv_id}",
+        pdf_url=f"https://arxiv.org/pdf/{arxiv_id}",
         published_at=datetime(2025, 1, 2, tzinfo=UTC),
         updated_at=datetime(2025, 1, 3, tzinfo=UTC),
         authors=("Ada Lovelace",),
@@ -155,3 +155,39 @@ def test_empty_search_query_is_rejected_before_creating_source(db_session):
 
     assert count_rows(db_session, Source) == 0
     assert count_rows(db_session, IngestionRun) == 0
+
+
+def test_classic_identifiers_with_same_number_stay_separate(db_session):
+    records = [
+        make_record(arxiv_id="hep-th/9901001", title="A physics paper"),
+        make_record(arxiv_id="math/9901001", title="A mathematics paper"),
+    ]
+
+    result = make_service(db_session, records).run(search_query="cat:hep-th")
+
+    assert result.status == "completed"
+    assert result.items_created == 2
+    assert count_rows(db_session, Document) == 2
+    assert count_rows(db_session, DocumentSource) == 2
+    identifiers = db_session.scalars(
+        select(DocumentIdentifier.identifier_value).order_by(
+            DocumentIdentifier.identifier_value
+        )
+    ).all()
+    assert identifiers == ["hep-th/9901001", "math/9901001"]
+    titles = db_session.scalars(select(Document.title).order_by(Document.title)).all()
+    assert titles == ["A mathematics paper", "A physics paper"]
+
+
+def test_record_without_version_creates_no_version_row(db_session):
+    result = make_service(db_session, [make_record(version=None)]).run(
+        search_query="cat:cs.AI"
+    )
+    replay = make_service(db_session, [make_record(version=None)]).run(
+        search_query="cat:cs.AI"
+    )
+
+    assert result.items_created == 1
+    assert replay.items_skipped == 1
+    assert count_rows(db_session, Document) == 1
+    assert count_rows(db_session, DocumentVersion) == 0

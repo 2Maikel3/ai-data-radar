@@ -40,6 +40,9 @@ out/
 dist/
 coverage/
 
+# Claude Code personal settings (shared settings live in .claude/settings.json)
+.claude/settings.local.json
+
 # IDE
 .vscode/
 .idea/
