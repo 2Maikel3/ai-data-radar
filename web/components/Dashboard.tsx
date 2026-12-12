@@ -1,259 +1,130 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
 
 import { AskPanel } from "@/components/AskPanel";
-import ReactMarkdown from "react-markdown";
+import { DocumentCard, TYPE_LABELS } from "@/components/DocumentCard";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { ErrorBanner, Icon, buttonGhost, errorMessage } from "@/components/ui";
 import {
   LIBRARY_LABELS,
-  RELEVANCE_LABELS,
-  addNote,
-  deleteNote,
   fetchCategories,
   fetchDocuments,
   fetchLatestDigest,
   fetchStats,
-  removeFromLibrary,
-  setLibraryStatus,
-  summarizeDocument,
   type CategoryCount,
   type ContentType,
   type Digest,
-  type LibraryStatus,
   type DocumentPage,
-  type RadarDocument,
+  type LibraryStatus,
   type Stats,
 } from "@/lib/api";
 
 const PAGE_SIZE = 20;
 
-const TYPE_LABELS: Record<ContentType, string> = {
-  research: "Investigación",
-  release: "Releases",
-  model: "Modelos",
-};
+type View = "feed" | "ask" | "digest";
 
-const TYPE_BADGE: Record<ContentType, string> = {
-  research: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
-  release: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-  model: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-};
+const VIEWS: { id: View; label: string }[] = [
+  { id: "feed", label: "Radar" },
+  { id: "ask", label: "Preguntar" },
+  { id: "digest", label: "Digest de hoy" },
+];
 
-type View = "feed" | "digest" | "ask";
+const selectClass =
+  "rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-700 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300";
 
-function formatDate(value: string | null): string {
-  if (!value) return "fecha desconocida";
-  return new Date(value).toLocaleDateString("es-ES", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+function relativeTime(iso: string): string {
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 2) return "ahora mismo";
+  if (minutes < 60) return `hace ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  const days = Math.round(hours / 24);
+  return `hace ${days} ${days === 1 ? "día" : "días"}`;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "error desconocido";
-}
-
-function DocumentCard({
-  doc,
-  onUpdated,
-}: {
-  doc: RadarDocument;
-  onUpdated: (doc: RadarDocument) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-
-  const [notesOpen, setNotesOpen] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [personalError, setPersonalError] = useState<string | null>(null);
-
-  async function personal(action: () => Promise<RadarDocument | void>) {
-    setPersonalError(null);
-    try {
-      const updated = await action();
-      if (updated) onUpdated(updated);
-    } catch (e) {
-      setPersonalError(errorMessage(e));
-    }
-  }
-
-  async function summarize(force: boolean) {
-    setBusy(true);
-    setSummaryError(null);
-    try {
-      onUpdated(await summarizeDocument(doc.id, force));
-    } catch (e) {
-      setSummaryError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
+function Skeleton() {
   return (
-    <article className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-        <span className={`rounded px-2 py-0.5 font-medium ${TYPE_BADGE[doc.content_type]}`}>
-          {TYPE_LABELS[doc.content_type]}
-        </span>
-        <span className="text-neutral-500">{formatDate(doc.published_at)}</span>
-        {doc.relevance && (
-          <span
-            title={
-              "Relevancia estimada con reglas locales (no es IA ni una medida de calidad):\n" +
-              Object.entries(doc.relevance.components)
-                .map(([key, value]) =>
-                  `${RELEVANCE_LABELS[key] ?? key}: ${value === null ? "sin dato" : Math.round(value * 100)}`,
-                )
-                .join("\n")
-            }
-            className="cursor-help rounded border border-neutral-300 px-1.5 py-0.5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400"
-          >
-            Relevancia {doc.relevance.score}
-          </span>
-        )}
-        {doc.content_type === "research" && (
-          <span className="text-neutral-500">· preprint sin revisión por pares</span>
-        )}
-      </div>
-      <h3 className="font-semibold leading-snug">
-        {doc.url ? (
-          <a href={doc.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-            {doc.title}
-          </a>
-        ) : (
-          doc.title
-        )}
-      </h3>
-      {doc.ai_summary ? (
-        <p className="mt-2 text-sm">
-          <span className="font-medium">Resumen (IA, {doc.ai_summary.model_name}): </span>
-          {doc.ai_summary.text}
-        </p>
-      ) : doc.abstract ? (
-        <p className="mt-2 line-clamp-3 text-sm text-neutral-600 dark:text-neutral-400">
-          {doc.abstract}
-        </p>
-      ) : null}
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        {doc.has_text ? (
-          <button
-            onClick={() => summarize(Boolean(doc.ai_summary))}
-            disabled={busy}
-            className="rounded border border-neutral-300 px-2.5 py-1 hover:bg-neutral-100 disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-800"
-          >
-            {busy
-              ? "Resumiendo con IA… (unos segundos)"
-              : doc.ai_summary
-                ? "Volver a resumir"
-                : "Resumir con IA"}
-          </button>
-        ) : (
-          <span className="text-neutral-500">Sin texto que resumir</span>
-        )}
-        {summaryError && (
-          <span role="alert" className="text-red-700 dark:text-red-300">
-            {summaryError}
-          </span>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <select
-          aria-label="Biblioteca personal"
-          value={doc.library?.status ?? ""}
-          onChange={(e) => {
-            const value = e.target.value as LibraryStatus | "";
-            void personal(() =>
-              value === "" ? removeFromLibrary(doc.id) : setLibraryStatus(doc.id, value),
-            );
-          }}
-          className="rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
+    <div className="space-y-4" aria-busy="true" aria-label="Cargando">
+      {[0, 1, 2].map((i) => (
+        <div
+          key={i}
+          className="animate-pulse rounded-2xl border border-stone-200 bg-white p-6 dark:border-stone-800 dark:bg-stone-900"
         >
-          <option value="">Guardar en mi biblioteca…</option>
-          {(Object.keys(LIBRARY_LABELS) as LibraryStatus[]).map((status) => (
-            <option key={status} value={status}>
-              {LIBRARY_LABELS[status]}
-            </option>
-          ))}
-        </select>
-        <button
-          onClick={() => setNotesOpen((open) => !open)}
-          className="rounded border border-neutral-300 px-2.5 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-        >
-          Notas{doc.notes.length > 0 ? ` (${doc.notes.length})` : ""}
+          <div className="mb-4 h-4 w-40 rounded bg-stone-200 dark:bg-stone-700" />
+          <div className="mb-3 h-5 w-3/4 rounded bg-stone-200 dark:bg-stone-700" />
+          <div className="h-4 w-full rounded bg-stone-100 dark:bg-stone-800" />
+          <div className="mt-2 h-4 w-5/6 rounded bg-stone-100 dark:bg-stone-800" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TopicFilter({
+  categories,
+  selected,
+  onSelect,
+}: {
+  categories: CategoryCount[];
+  selected: string | undefined;
+  onSelect: (slug: string | undefined) => void;
+}) {
+  const visible = categories.filter((c) => c.count > 0);
+  const chip = (active: boolean) =>
+    `shrink-0 rounded-full border px-3 py-1 text-sm transition ${
+      active
+        ? "border-indigo-600 bg-indigo-600 text-white"
+        : "border-stone-200 bg-white text-stone-700 hover:bg-stone-100 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-stone-800"
+    }`;
+  return (
+    <>
+      {/* Mobile: one scrollable row of chips. */}
+      <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 md:hidden">
+        <button onClick={() => onSelect(undefined)} className={chip(!selected)}>
+          Todos los temas
         </button>
-        {personalError && (
-          <span role="alert" className="text-red-700 dark:text-red-300">
-            {personalError}
-          </span>
-        )}
+        {visible.map((c) => (
+          <button key={c.slug} onClick={() => onSelect(c.slug)} className={chip(selected === c.slug)}>
+            {c.name} <span className="opacity-60">{c.count}</span>
+          </button>
+        ))}
       </div>
-      {notesOpen && (
-        <div className="mt-2 space-y-2 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
-          {doc.notes.map((note) => (
-            <div key={note.id} className="flex items-start justify-between gap-2">
-              <p className="whitespace-pre-wrap">
-                {note.content}{" "}
-                <span className="text-xs text-neutral-500">{formatDate(note.created_at)}</span>
-              </p>
-              <button
-                aria-label="Borrar nota"
-                onClick={() =>
-                  void personal(async () => {
-                    await deleteNote(note.id);
-                    return { ...doc, notes: doc.notes.filter((n) => n.id !== note.id) };
-                  })
-                }
-                className="text-neutral-500 hover:text-red-700"
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const content = draft.trim();
-              if (!content) return;
-              void personal(async () => {
-                const updated = await addNote(doc.id, content);
-                setDraft("");
-                return updated;
-              });
-            }}
-            className="flex gap-2"
-          >
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Escribe una nota…"
-              rows={2}
-              maxLength={5000}
-              className="flex-1 rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
-            />
+      {/* Desktop: sticky list. */}
+      <nav aria-label="Temas" className="hidden md:block">
+        <h2 className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-stone-500">Temas</h2>
+        <ul className="space-y-0.5 text-sm">
+          <li>
             <button
-              type="submit"
-              disabled={!draft.trim()}
-              className="self-end rounded bg-neutral-900 px-3 py-1 text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+              onClick={() => onSelect(undefined)}
+              className={`w-full rounded-lg px-3 py-1.5 text-left transition ${
+                !selected
+                  ? "bg-indigo-50 font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
+                  : "text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+              }`}
             >
-              Añadir
+              Todos
             </button>
-          </form>
-        </div>
-      )}
-      {doc.categories.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {doc.categories.map((c) => (
-            <span
-              key={c.slug}
-              className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-            >
-              {c.name}
-            </span>
+          </li>
+          {visible.map((c) => (
+            <li key={c.slug}>
+              <button
+                onClick={() => onSelect(c.slug)}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left transition ${
+                  selected === c.slug
+                    ? "bg-indigo-50 font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
+                    : "text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                }`}
+              >
+                <span>{c.name}</span>
+                <span className="text-xs tabular-nums text-stone-500">{c.count}</span>
+              </button>
+            </li>
           ))}
-        </div>
-      )}
-    </article>
+        </ul>
+      </nav>
+    </>
   );
 }
 
@@ -324,225 +195,254 @@ export default function Dashboard() {
 
   const total = page?.total ?? 0;
   const byType = stats?.documents_by_type ?? {};
+  const allCount = Object.values(byType).reduce((a, b) => a + b, 0);
   const lastSuccess = stats?.sources
     .map((s) => s.last_success_at)
     .filter((v): v is string => Boolean(v))
     .sort()
     .at(-1);
+  const categoryName = categories.find((c) => c.slug === category)?.name;
+  const filtering = Boolean(contentType || category || query.trim() || library);
 
-  function selectType(next: ContentType | undefined) {
-    setContentType(next);
+  function pick<T>(setter: (value: T) => void) {
+    return (value: T) => {
+      setter(value);
+      setOffset(0);
+    };
+  }
+
+  function clearFilters() {
+    setContentType(undefined);
+    setCategory(undefined);
+    setSearch("");
+    setQuery("");
+    setLibrary(undefined);
     setOffset(0);
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">AI &amp; Data Radar</h1>
-          <p className="text-sm text-neutral-500">
-            {lastSuccess
-              ? `Última actualización: ${new Date(lastSuccess).toLocaleString("es-ES")}`
-              : "Sin datos todavía"}
-          </p>
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-20 border-b border-stone-200 bg-stone-50/85 backdrop-blur dark:border-stone-800 dark:bg-stone-950/85">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-600 text-white">
+              <Icon name="radar" className="h-5 w-5" />
+            </span>
+            <div className="leading-tight">
+              <h1 className="text-lg font-bold tracking-tight">AI &amp; Data Radar</h1>
+              <p className="text-xs text-stone-500">
+                {lastSuccess ? `Actualizado ${relativeTime(lastSuccess)}` : "Sin datos todavía"}
+              </p>
+            </div>
+          </div>
+          <nav
+            aria-label="Secciones"
+            className="order-last flex w-full gap-1 overflow-x-auto sm:order-none sm:ml-auto sm:w-auto"
+          >
+            {VIEWS.map((v) => (
+              <button
+                key={v.id}
+                onClick={() => setView(v.id)}
+                aria-current={view === v.id ? "page" : undefined}
+                className={`shrink-0 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+                  view === v.id
+                    ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900"
+                    : "text-stone-600 hover:bg-stone-200 dark:text-stone-400 dark:hover:bg-stone-800"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto sm:ml-0">
+            <ThemeToggle />
+          </div>
         </div>
-        <nav className="flex gap-1 rounded-lg bg-neutral-100 p-1 text-sm dark:bg-neutral-900">
-          {(["feed", "ask", "digest"] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              className={`rounded-md px-3 py-1.5 ${
-                view === v ? "bg-white font-medium shadow-sm dark:bg-neutral-800" : "text-neutral-500"
-              }`}
-            >
-              {v === "feed" ? "Radar" : v === "ask" ? "Preguntar" : "Digest de hoy"}
-            </button>
-          ))}
-        </nav>
       </header>
 
-      {error && (
-        <div role="alert" className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-          No se pudo cargar: {error}. ¿Está arrancado el backend (
-          <code>uvicorn backend.app.main:app</code>)?
-        </div>
-      )}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {error && (
+          <div className="mb-4">
+            <ErrorBanner>
+              No se pudo cargar: {error}. ¿Está arrancado el backend (<code>scripts/run_radar.sh</code>)?
+            </ErrorBanner>
+          </div>
+        )}
 
-      {view === "ask" ? (
-        <AskPanel />
-      ) : view === "digest" ? (
-        <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-          {digest === undefined ? (
-            <p className="text-neutral-500">Cargando…</p>
-          ) : digest === null ? (
-            <p className="text-neutral-500">Todavía no se ha generado ningún digest.</p>
-          ) : (
-            <div className="max-w-none space-y-3 [&_a]:underline [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-6 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:font-semibold">
-              <ReactMarkdown
-                components={{
-                  a: ({ href, children }) => (
-                    <a href={href} target="_blank" rel="noopener noreferrer">
-                      {children}
-                    </a>
-                  ),
-                }}
-              >
-                {digest.markdown}
-              </ReactMarkdown>
-            </div>
-          )}
-        </section>
-      ) : (
-        <div className="grid gap-6 md:grid-cols-[220px_1fr]">
-          <aside className="space-y-4">
-            <div>
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Temas
-              </h2>
-              <ul className="space-y-0.5 text-sm">
-                <li>
-                  <button
-                    onClick={() => {
-                      setCategory(undefined);
-                      setOffset(0);
-                    }}
-                    className={`w-full rounded px-2 py-1 text-left ${!category ? "bg-neutral-100 font-medium dark:bg-neutral-800" : ""}`}
-                  >
-                    Todos
-                  </button>
-                </li>
-                {categories
-                  .filter((c) => c.count > 0)
-                  .map((c) => (
-                    <li key={c.slug}>
-                      <button
-                        onClick={() => {
-                          setCategory(c.slug);
-                          setOffset(0);
-                        }}
-                        className={`flex w-full justify-between rounded px-2 py-1 text-left ${category === c.slug ? "bg-neutral-100 font-medium dark:bg-neutral-800" : ""}`}
-                      >
-                        <span>{c.name}</span>
-                        <span className="text-neutral-500">{c.count}</span>
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          </aside>
-
-          <section>
-            <div className="mb-4 flex flex-wrap items-center gap-2">
-              <div className="flex gap-1 text-sm">
-                <button
-                  onClick={() => selectType(undefined)}
-                  className={`rounded-full border px-3 py-1 ${!contentType ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-black" : "border-neutral-300 dark:border-neutral-700"}`}
-                >
-                  Todo
-                </button>
-                {(Object.keys(TYPE_LABELS) as ContentType[]).map((t) => (
-                  <button
-                    key={t}
-                    onClick={() => selectType(t)}
-                    className={`rounded-full border px-3 py-1 ${contentType === t ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-black" : "border-neutral-300 dark:border-neutral-700"}`}
-                  >
-                    {TYPE_LABELS[t]}
-                    {byType[t] !== undefined && (
-                      <span className="ml-1 opacity-60">{byType[t]}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              <select
-                aria-label="Ordenar"
-                value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value as typeof sort);
-                  setOffset(0);
-                }}
-                className="rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700"
-              >
-                <option value="recent">Más recientes</option>
-                <option value="relevance">Más relevantes</option>
-              </select>
-              <select
-                aria-label="Filtrar por biblioteca"
-                value={library ?? ""}
-                onChange={(e) => {
-                  setLibrary((e.target.value || undefined) as typeof library);
-                  setOffset(0);
-                }}
-                className="rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700"
-              >
-                <option value="">Toda la colección</option>
-                <option value="any">Mi biblioteca (todo)</option>
-                {(Object.keys(LIBRARY_LABELS) as LibraryStatus[]).map((status) => (
-                  <option key={status} value={status}>
-                    {LIBRARY_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar en títulos y resúmenes…"
-                aria-label="Buscar"
-                className="min-w-48 flex-1 rounded-md border border-neutral-300 bg-transparent px-3 py-1.5 text-sm dark:border-neutral-700"
-              />
-            </div>
-
-            {page === null ? (
-              <p className="text-neutral-500">Cargando…</p>
-            ) : page.items.length === 0 ? (
-              <p className="text-neutral-500">No hay resultados con estos filtros.</p>
+        {view === "ask" ? (
+          <AskPanel />
+        ) : view === "digest" ? (
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-8">
+            {digest === undefined ? (
+              <Skeleton />
+            ) : digest === null ? (
+              <p className="text-stone-500">Todavía no se ha generado ningún digest.</p>
             ) : (
-              <div className="space-y-3">
-                {page.items.map((doc) => (
-                  <DocumentCard
-                    key={doc.id}
-                    doc={doc}
-                    onUpdated={(updated) =>
-                      setPage((current) =>
-                        current
-                          ? {
-                              ...current,
-                              items: current.items.map((d) =>
-                                d.id === updated.id ? updated : d,
-                              ),
-                            }
-                          : current,
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
-
-            {total > PAGE_SIZE && (
-              <div className="mt-4 flex items-center justify-between text-sm">
-                <button
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                  className="rounded border border-neutral-300 px-3 py-1 disabled:opacity-40 dark:border-neutral-700"
+              <div className="prose-radar">
+                <ReactMarkdown
+                  components={{
+                    a: ({ href, children }) => (
+                      <a href={href} target="_blank" rel="noopener noreferrer">
+                        {children}
+                      </a>
+                    ),
+                  }}
                 >
-                  ← Anterior
-                </button>
-                <span className="text-neutral-500">
-                  {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} de {total}
-                </span>
-                <button
-                  disabled={offset + PAGE_SIZE >= total}
-                  onClick={() => setOffset(offset + PAGE_SIZE)}
-                  className="rounded border border-neutral-300 px-3 py-1 disabled:opacity-40 dark:border-neutral-700"
-                >
-                  Siguiente →
-                </button>
+                  {digest.markdown}
+                </ReactMarkdown>
               </div>
             )}
           </section>
-        </div>
-      )}
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <aside className="md:sticky md:top-24 md:self-start">
+              <TopicFilter categories={categories} selected={category} onSelect={pick(setCategory)} />
+            </aside>
+
+            <section>
+              <div className="mb-5 space-y-3">
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
+                    <Icon name="search" className="h-5 w-5" />
+                  </span>
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Buscar por palabras en títulos y textos…"
+                    aria-label="Buscar"
+                    className="w-full rounded-xl border border-stone-200 bg-white py-3 pl-11 pr-4 text-base shadow-sm placeholder:text-stone-400 dark:border-stone-800 dark:bg-stone-900"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Tipo de contenido"
+                    className="flex max-w-full overflow-x-auto rounded-lg border border-stone-200 bg-white text-sm dark:border-stone-800 dark:bg-stone-900"
+                  >
+                    {[undefined, ...(Object.keys(TYPE_LABELS) as ContentType[])].map((t) => (
+                      <button
+                        key={t ?? "all"}
+                        onClick={() => pick(setContentType)(t)}
+                        aria-pressed={contentType === t}
+                        className={`shrink-0 px-3 py-2 transition ${
+                          contentType === t
+                            ? "bg-stone-900 font-medium text-white dark:bg-stone-100 dark:text-stone-900"
+                            : "text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+                        }`}
+                      >
+                        {t ? TYPE_LABELS[t] : "Todo"}
+                        <span className="ml-1.5 text-xs opacity-60">{t ? (byType[t] ?? "") : allCount || ""}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    aria-label="Ordenar"
+                    value={sort}
+                    onChange={(e) => pick(setSort)(e.target.value as typeof sort)}
+                    className={`${selectClass} sm:ml-auto`}
+                  >
+                    <option value="recent">Más recientes</option>
+                    <option value="relevance">Más relevantes</option>
+                  </select>
+                  <select
+                    aria-label="Filtrar por biblioteca"
+                    value={library ?? ""}
+                    onChange={(e) =>
+                      pick(setLibrary)((e.target.value || undefined) as typeof library)
+                    }
+                    className={selectClass}
+                  >
+                    <option value="">Toda la colección</option>
+                    <option value="any">Mi biblioteca</option>
+                    {(Object.keys(LIBRARY_LABELS) as LibraryStatus[]).map((s) => (
+                      <option key={s} value={s}>
+                        {LIBRARY_LABELS[s]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-sm text-stone-500" aria-live="polite">
+                  {page === null
+                    ? "Cargando…"
+                    : `${total} ${total === 1 ? "documento" : "documentos"}${categoryName ? ` en ${categoryName}` : ""}${
+                        query.trim()
+                          ? ` · coinciden con «${query.trim()}»`
+                          : sort === "relevance"
+                            ? " · por relevancia"
+                            : " · más recientes primero"
+                      }`}
+                </p>
+              </div>
+
+              {page === null ? (
+                <Skeleton />
+              ) : page.items.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-stone-300 p-10 text-center dark:border-stone-700">
+                  <p className="font-medium">No hay resultados con estos filtros.</p>
+                  <p className="mt-1 text-sm text-stone-500">
+                    Prueba con otras palabras o quita algún filtro.
+                  </p>
+                  {filtering && (
+                    <button onClick={clearFilters} className={`${buttonGhost} mt-4`}>
+                      Quitar filtros
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {page.items.map((doc) => (
+                    <DocumentCard
+                      key={doc.id}
+                      doc={doc}
+                      onTopic={pick(setCategory)}
+                      onUpdated={(updated) =>
+                        setPage((current) =>
+                          current
+                            ? {
+                                ...current,
+                                items: current.items.map((d) => (d.id === updated.id ? updated : d)),
+                              }
+                            : current,
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+
+              {total > PAGE_SIZE && (
+                <nav
+                  aria-label="Paginación"
+                  className="mt-6 flex items-center justify-between text-sm"
+                >
+                  <button
+                    disabled={offset === 0}
+                    onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                    className={`${buttonGhost} disabled:opacity-40`}
+                  >
+                    ← Anterior
+                  </button>
+                  <span className="text-stone-500">
+                    {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} de {total}
+                  </span>
+                  <button
+                    disabled={offset + PAGE_SIZE >= total}
+                    onClick={() => setOffset(offset + PAGE_SIZE)}
+                    className={`${buttonGhost} disabled:opacity-40`}
+                  >
+                    Siguiente →
+                  </button>
+                </nav>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
+
+      <footer className="border-t border-stone-200 py-4 text-center text-xs text-stone-500 dark:border-stone-800">
+        Todo se procesa en tu equipo. Los resúmenes y respuestas son interpretaciones de un modelo local, no datos de la fuente.
+      </footer>
     </div>
   );
 }
