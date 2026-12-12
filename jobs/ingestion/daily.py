@@ -172,6 +172,22 @@ def fulltext_task() -> IngestionTask:
     return run
 
 
+def cloud_sync_task() -> IngestionTask:
+    """Last step: mirror new data to Supabase when SUPABASE_DB_URL is set."""
+
+    def run(session: Session) -> TaskOutcome:
+        if not settings.supabase_db_url:
+            return TaskOutcome(
+                "cloud_sync", "completed", "skipped: SUPABASE_DB_URL not set"
+            )
+        from jobs.sync.supabase_sync import cloud_engine, sync
+
+        stats = sync(session, cloud_engine(settings.supabase_db_url))
+        return TaskOutcome("cloud_sync", "completed", f"rows_sent={stats.total}")
+
+    return run
+
+
 def entities_task(path: Path) -> IngestionTask:
     def run(session: Session) -> TaskOutcome:
         rules = load_rules(path)
@@ -368,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_digest:
         tasks.append(("digest", digest_task(args.digest_model)))
         tasks.append(("weekly_digest", weekly_digest_task()))
+    tasks.append(("cloud_sync", cloud_sync_task()))
 
     with single_instance_lock(args.lock_path) as acquired:
         if not acquired:

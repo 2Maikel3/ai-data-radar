@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Optional GitHub token (read-only, no scopes): raises the API limit from 60 to 5000/hour.
     github_token: str | None = None
 
+    # Postgres URI of the Supabase copy (Session pooler). Optional; keep it in .env only.
+    supabase_db_url: str | None = None
+
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(
