@@ -226,3 +226,16 @@ export const addNote = (id: string, content: string) =>
 
 export const deleteNote = (noteId: string) =>
   send<void>(`/api/notes/${noteId}`, "DELETE");
+
+export interface Trend {
+  name: string;
+  entity_type: string;
+  current: number;
+  previous: number;
+  delta: number;
+  is_new: boolean;
+  examples: { id: string; title: string; url: string | null }[];
+}
+
+export const fetchTrends = (days: number, signal?: AbortSignal) =>
+  getJson<Trend[]>(`/api/trends?days=${days}`, signal);

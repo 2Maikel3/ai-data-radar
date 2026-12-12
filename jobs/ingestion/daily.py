@@ -33,6 +33,11 @@ from ingestion.pipeline.github_releases_service import GithubReleasesIngestionSe
 from ingestion.pipeline.huggingface_service import HuggingFaceIngestionService
 from ingestion.sources.feeds_config import DEFAULT_FEEDS_PATH, load_feeds
 from ingestion.sources.watchlist import DEFAULT_WATCHLIST_PATH, load_watchlist
+from intelligence.entities.tagger import (
+    DEFAULT_ENTITIES_PATH,
+    load_rules,
+    tag_documents,
+)
 
 logger = logging.getLogger("jobs.ingestion.daily")
 
@@ -141,6 +146,20 @@ def _article_summary(result) -> str:
     if result.error_message:
         summary += f" error={result.error_message}"
     return summary
+
+
+def entities_task(path: Path) -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        rules = load_rules(path)
+        with session.begin():
+            stats = tag_documents(session, rules)
+        return TaskOutcome(
+            "entities",
+            "completed",
+            f"entities={len(rules)} documents={stats.documents} new_links={stats.new_links}",
+        )
+
+    return run
 
 
 def huggingface_task(limit: int) -> IngestionTask:
@@ -267,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
     parser.add_argument("--feeds", type=Path, default=DEFAULT_FEEDS_PATH)
+    parser.add_argument("--entities", type=Path, default=DEFAULT_ENTITIES_PATH)
     parser.add_argument("--huggingface-limit", type=int, default=30)
     parser.add_argument("--digest-model", default=settings.summary_model)
     parser.add_argument("--embedding-model", default=settings.embedding_model)
@@ -292,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         ("huggingface", huggingface_task(args.huggingface_limit)),
         ("feeds", feeds_task(args.feeds)),
         ("hacker_news", hacker_news_task(args.feeds)),
+        ("entities", entities_task(args.entities)),
     ]
     if not args.no_embeddings:
         tasks.append(("embeddings", embeddings_task(args.embedding_model)))

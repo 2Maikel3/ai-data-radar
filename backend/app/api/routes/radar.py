@@ -17,6 +17,7 @@ from backend.app.services import library
 from backend.app.services import radar_queries as queries
 from backend.app.services.rag import RagService
 from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
+from backend.app.services.trends import entity_trends
 from database.session import get_db
 from intelligence.providers.ollama import SharedOllama
 
@@ -229,6 +230,41 @@ def summarize_document(
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     item = queries.get_document(session, document_id)
     return _to_out(item, queries.liked_topic_slugs(session))
+
+
+class TrendExample(BaseModel):
+    id: str
+    title: str
+    url: str | None
+
+
+class TrendOut(BaseModel):
+    name: str
+    entity_type: str
+    current: int
+    previous: int
+    delta: int
+    is_new: bool
+    examples: list[TrendExample]
+
+
+@router.get("/trends", response_model=list[TrendOut])
+def trends(
+    session: SessionDep,
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
+) -> list[TrendOut]:
+    return [
+        TrendOut(
+            name=t.name,
+            entity_type=t.entity_type,
+            current=t.current,
+            previous=t.previous,
+            delta=t.delta,
+            is_new=t.is_new,
+            examples=[TrendExample(id=i, title=ti, url=u) for i, ti, u in t.examples],
+        )
+        for t in entity_trends(session, days=days)
+    ]
 
 
 @router.get("/categories", response_model=list[CategoryCount])

@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 
 import { AskPanel } from "@/components/AskPanel";
 import { DocumentCard, TYPE_LABELS } from "@/components/DocumentCard";
+import { TrendsPanel } from "@/components/TrendsPanel";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ErrorBanner, Icon, buttonGhost, errorMessage } from "@/components/ui";
 import {
@@ -23,10 +24,11 @@ import {
 
 const PAGE_SIZE = 20;
 
-type View = "feed" | "ask" | "digest";
+type View = "feed" | "trends" | "ask" | "digest";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "feed", label: "Radar" },
+  { id: "trends", label: "Tendencias" },
   { id: "ask", label: "Preguntar" },
   { id: "digest", label: "Digest de hoy" },
 ];
@@ -271,6 +273,14 @@ export default function Dashboard() {
 
         {view === "ask" ? (
           <AskPanel />
+        ) : view === "trends" ? (
+          <TrendsPanel
+            onSearch={(term) => {
+              clearFilters();
+              setSearch(term);
+              setView("feed");
+            }}
+          />
         ) : view === "digest" ? (
           <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-8">
             {digest === undefined ? (

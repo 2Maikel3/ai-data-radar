@@ -1,0 +1,276 @@
+# Dictionary of things the radar recognises in titles and abstracts (no AI involved).
+# type: model | library | company | technique | database | tool
+# aliases: extra spellings; the name itself always matches.
+# case_sensitive = true for short/ambiguous names (e.g. "Ray", "Spark").
+
+[[entity]]
+name = "PyTorch"
+type = "library"
+
+[[entity]]
+name = "TensorFlow"
+type = "library"
+
+[[entity]]
+name = "JAX"
+type = "library"
+case_sensitive = true
+
+[[entity]]
+name = "scikit-learn"
+type = "library"
+aliases = ["sklearn"]
+
+[[entity]]
+name = "Hugging Face"
+type = "company"
+aliases = ["HuggingFace"]
+
+[[entity]]
+name = "Transformers"
+type = "library"
+case_sensitive = true
+aliases = ["huggingface/transformers"]
+
+[[entity]]
+name = "LangChain"
+type = "library"
+
+[[entity]]
+name = "LlamaIndex"
+type = "library"
+
+[[entity]]
+name = "vLLM"
+type = "library"
+
+[[entity]]
+name = "Ollama"
+type = "tool"
+
+[[entity]]
+name = "MLflow"
+type = "tool"
+
+[[entity]]
+name = "Apache Spark"
+type = "tool"
+aliases = ["PySpark"]
+
+[[entity]]
+name = "Spark"
+type = "tool"
+case_sensitive = true
+
+[[entity]]
+name = "Apache Airflow"
+type = "tool"
+aliases = ["Airflow"]
+
+[[entity]]
+name = "dbt"
+type = "tool"
+case_sensitive = true
+
+[[entity]]
+name = "Kafka"
+type = "tool"
+aliases = ["Apache Kafka"]
+
+[[entity]]
+name = "DuckDB"
+type = "database"
+
+[[entity]]
+name = "PostgreSQL"
+type = "database"
+aliases = ["Postgres"]
+
+[[entity]]
+name = "pgvector"
+type = "database"
+
+[[entity]]
+name = "SQLite"
+type = "database"
+
+[[entity]]
+name = "Snowflake"
+type = "database"
+case_sensitive = true
+
+[[entity]]
+name = "Databricks"
+type = "company"
+
+[[entity]]
+name = "Delta Lake"
+type = "database"
+
+[[entity]]
+name = "Apache Iceberg"
+type = "database"
+aliases = ["Iceberg"]
+
+[[entity]]
+name = "Polars"
+type = "library"
+
+[[entity]]
+name = "pandas"
+type = "library"
+case_sensitive = true
+
+[[entity]]
+name = "NumPy"
+type = "library"
+
+[[entity]]
+name = "FastAPI"
+type = "library"
+
+[[entity]]
+name = "Pydantic"
+type = "library"
+
+[[entity]]
+name = "Kubernetes"
+type = "tool"
+aliases = ["k8s"]
+
+[[entity]]
+name = "OpenAI"
+type = "company"
+
+[[entity]]
+name = "Anthropic"
+type = "company"
+
+[[entity]]
+name = "Claude"
+type = "model"
+case_sensitive = true
+
+[[entity]]
+name = "Google DeepMind"
+type = "company"
+aliases = ["DeepMind"]
+
+[[entity]]
+name = "Gemini"
+type = "model"
+case_sensitive = true
+
+[[entity]]
+name = "GPT"
+type = "model"
+case_sensitive = true
+aliases = ["GPT-4", "GPT-5", "ChatGPT"]
+
+[[entity]]
+name = "Llama"
+type = "model"
+case_sensitive = true
+aliases = ["LLaMA"]
+
+[[entity]]
+name = "Mistral"
+type = "model"
+case_sensitive = true
+
+[[entity]]
+name = "Qwen"
+type = "model"
+
+[[entity]]
+name = "DeepSeek"
+type = "model"
+
+[[entity]]
+name = "Gemma"
+type = "model"
+case_sensitive = true
+
+[[entity]]
+name = "Stable Diffusion"
+type = "model"
+
+[[entity]]
+name = "NVIDIA"
+type = "company"
+
+[[entity]]
+name = "Meta AI"
+type = "company"
+aliases = ["FAIR"]
+case_sensitive = true
+
+[[entity]]
+name = "Microsoft"
+type = "company"
+
+[[entity]]
+name = "RAG"
+type = "technique"
+case_sensitive = true
+aliases = ["retrieval-augmented generation", "retrieval augmented generation"]
+
+[[entity]]
+name = "AI agents"
+type = "technique"
+aliases = ["agentic", "LLM agents", "agent framework"]
+
+[[entity]]
+name = "Fine-tuning"
+type = "technique"
+aliases = ["finetuning", "fine tuning", "LoRA", "QLoRA"]
+
+[[entity]]
+name = "Diffusion models"
+type = "technique"
+aliases = ["diffusion model", "latent diffusion"]
+
+[[entity]]
+name = "Reinforcement learning"
+type = "technique"
+aliases = ["RLHF"]
+
+[[entity]]
+name = "Mixture of Experts"
+type = "technique"
+aliases = ["MoE"]
+case_sensitive = true
+
+[[entity]]
+name = "Quantization"
+type = "technique"
+aliases = ["quantized", "quantisation"]
+
+[[entity]]
+name = "Vector database"
+type = "technique"
+aliases = ["vector databases", "vector search", "embeddings"]
+
+[[entity]]
+name = "MCP"
+type = "technique"
+case_sensitive = true
+aliases = ["Model Context Protocol"]
+
+[[entity]]
+name = "Knowledge graph"
+type = "technique"
+aliases = ["knowledge graphs"]
+
+[[entity]]
+name = "Time series"
+type = "technique"
+aliases = ["time-series"]
+
+[[entity]]
+name = "Anomaly detection"
+type = "technique"
+
+[[entity]]
+name = "Federated learning"
+type = "technique"
