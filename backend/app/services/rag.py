@@ -25,6 +25,8 @@ from intelligence.providers.base import LLMProvider, LLMProviderError
 PROMPT_VERSION = "rag-answer-v1"
 TOP_K = 6
 CANDIDATES = 20  # per retriever, before fusion
+POOL = 12  # fused candidates re-ranked with the relevance score
+RELEVANCE_WEIGHT = 0.25  # how much relevance/interest can reorder a good match
 MAX_SOURCE_CHARS = 1200
 NO_INFO = "No hay información suficiente en los documentos recopilados."
 
@@ -127,7 +129,11 @@ def hybrid_retrieve(
 
     BM25 nails names and version numbers; vectors catch paraphrases and the
     Spanish-to-English gap. Both lists are merged by reciprocal-rank fusion.
-    Without stored vectors, or if the embedding model fails, BM25 alone.
+    Without stored vectors, or if the embedding model fails, BM25 alone. The
+    best fused candidates are then nudged by the relevance score (freshness,
+    topic, the user's own interests) so that, among similarly good matches,
+    what matters most to the user reaches the model; a poor match never wins
+    on relevance alone.
     """
     lexical = queries.retrieve_documents(session, keywords, limit=CANDIDATES)
     rankings = [[_hex(str(item.document.id)) for item in lexical]]
@@ -141,8 +147,20 @@ def hybrid_retrieve(
             semantic = []
         if semantic:
             rankings.append([_hex(doc_id) for doc_id, _ in semantic])
-    fused = [doc_id for doc_id, _ in reciprocal_rank_fusion(rankings)][:limit]
-    return queries.documents_by_ids(session, fused)
+    fused = reciprocal_rank_fusion(rankings)[:POOL]
+    if not fused:
+        return []
+    top_score = fused[0][1]
+    candidates = queries.documents_by_ids(session, [doc_id for doc_id, _ in fused])
+    scores = dict(fused)
+    liked = queries.liked_topic_slugs(session)
+
+    def blended(item: queries.DocumentSummary) -> float:
+        match = scores[_hex(str(item.document.id))] / top_score  # 0-1, best = 1
+        priority = queries.score_summary(item, liked).score / 100
+        return (1 - RELEVANCE_WEIGHT) * match + RELEVANCE_WEIGHT * priority
+
+    return sorted(candidates, key=blended, reverse=True)[:limit]
 
 
 class RagService:

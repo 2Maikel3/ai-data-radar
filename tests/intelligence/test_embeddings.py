@@ -114,3 +114,30 @@ def test_hybrid_without_vectors_falls_back_to_bm25(db_session):
         db_session, FakeEmbedder(), "zebra?", ["zebra"], "m", limit=5
     )
     assert [i.document.id for i in found] == [lexical.id]
+
+
+def test_relevance_breaks_ties_between_equally_good_matches(db_session):
+    from datetime import UTC, datetime, timedelta
+
+    repo = DocumentRepository(db_session)
+    now = datetime.now(UTC)
+    old = repo.create(
+        title="zebra study old",
+        content_type="research",
+        status="active",
+        abstract="zebra",
+        published_at=now - timedelta(days=300),
+    )
+    fresh = repo.create(
+        title="zebra study new",
+        content_type="research",
+        status="active",
+        abstract="zebra",
+        published_at=now,
+    )
+
+    found = hybrid_retrieve(
+        db_session, FakeEmbedder(), "zebra", ["zebra"], None, limit=2
+    )
+
+    assert [i.document.id for i in found] == [fresh.id, old.id]
