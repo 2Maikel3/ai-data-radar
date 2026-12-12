@@ -19,8 +19,8 @@ from database.models.user_library import UserLibrary
 from intelligence.providers.base import LLMProvider, LLMProviderError, LLMResult
 from intelligence.summarization.digest import (
     ANALYSIS_TYPE,
-    MAX_INPUT_CHARS,
     DigestItem,
+    source_text,
     store_summary,
     summarize_item,
 )
@@ -48,13 +48,13 @@ def summarize_library(
             .join(UserLibrary, UserLibrary.document_id == Document.id)
             .where(
                 UserLibrary.status != "discarded",
-                Document.abstract.is_not(None),
                 Document.id.not_in(summarized_ids),
             )
             .order_by(UserLibrary.updated_at.desc())
         )
     )
-    documents = [d for d in documents if (d.abstract or "").strip()]
+    texts = {d.id: source_text(session, d) for d in documents}
+    documents = [d for d in documents if texts[d.id]]
     batch = documents[:limit]
     items = [
         DigestItem(
@@ -63,7 +63,7 @@ def summarize_library(
             title=d.title,
             url=d.canonical_url,
             categories=(),
-            text=(d.abstract or "").strip()[:MAX_INPUT_CHARS],
+            text=texts[d.id],
         )
         for d in batch
     ]

@@ -20,8 +20,8 @@ from database.repositories.ai_analysis_repository import AIAnalysisRepository
 from intelligence.providers.base import LLMProvider, LLMProviderError
 from intelligence.summarization.digest import (
     ANALYSIS_TYPE,
-    MAX_INPUT_CHARS,
     DigestItem,
+    source_text,
     store_summary,
     summarize_item,
 )
@@ -71,7 +71,7 @@ class OnDemandSummarizer:
             if existing is not None:
                 return existing
 
-        text = (document.abstract or "").strip()
+        text = source_text(session, document)
         if not text:
             raise NoTextToSummarize("Este documento no tiene texto que resumir.")
 
@@ -81,7 +81,7 @@ class OnDemandSummarizer:
             title=document.title,
             url=document.canonical_url,
             categories=(),
-            text=text[:MAX_INPUT_CHARS],
+            text=text,
         )
         session.commit()  # no open transaction while the model runs
 

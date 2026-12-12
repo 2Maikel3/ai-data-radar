@@ -27,6 +27,7 @@ from database.models.document_category import DocumentCategory
 from database.models.document_source import DocumentSource
 from database.repositories.ai_analysis_repository import AIAnalysisRepository
 from database.repositories.ai_usage_repository import AIUsageRepository
+from database.repositories.document_content_repository import get_full_text
 from intelligence.providers.base import LLMProvider, LLMProviderError, LLMResult
 
 logger = logging.getLogger(__name__)
@@ -148,6 +149,13 @@ def select_candidates(
     return chosen
 
 
+def source_text(session: Session, document: Document) -> str | None:
+    """Text to summarize: the fetched full text if there is one, else the abstract."""
+    text = get_full_text(session, document.id) or document.abstract
+    text = (text or "").strip()
+    return text[:MAX_INPUT_CHARS] if text else None
+
+
 def _category_names(session: Session, document_id: UUID) -> tuple[str, ...]:
     names = session.scalars(
         select(Category.name)
@@ -234,7 +242,7 @@ def build_digest(
     documents = select_candidates(session, since=since, limits=limits)
 
     for document in documents:
-        text = (document.abstract or "").strip() or None
+        text = source_text(session, document)
         digest.items.append(
             DigestItem(
                 document_id=document.id,
@@ -242,7 +250,7 @@ def build_digest(
                 title=document.title,
                 url=document.canonical_url,
                 categories=_category_names(session, document.id),
-                text=text[:MAX_INPUT_CHARS] if text else None,
+                text=text,
             )
         )
     session.commit()  # end the read transaction before calling the model

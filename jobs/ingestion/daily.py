@@ -32,6 +32,7 @@ from ingestion.pipeline.feeds_service import (
     fetch_feed_batches,
     fetch_hn_batches,
 )
+from ingestion.pipeline.fulltext_service import fetch_pending_fulltext
 from ingestion.pipeline.github_releases_service import GithubReleasesIngestionService
 from ingestion.pipeline.huggingface_service import HuggingFaceIngestionService
 from ingestion.sources.feeds_config import DEFAULT_FEEDS_PATH, load_feeds
@@ -157,6 +158,18 @@ def _article_summary(result) -> str:
     if result.error_message:
         summary += f" error={result.error_message}"
     return summary
+
+
+def fulltext_task() -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        stats = fetch_pending_fulltext(session)
+        return TaskOutcome(
+            "fulltext",
+            "completed",
+            f"pending={stats.pending} fetched={stats.fetched} failed={stats.failed}",
+        )
+
+    return run
 
 
 def entities_task(path: Path) -> IngestionTask:
@@ -348,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
         ("feeds", feeds_task(args.feeds)),
         ("hacker_news", hacker_news_task(args.feeds)),
         ("entities", entities_task(args.entities)),
+        ("fulltext", fulltext_task()),
     ]
     if not args.no_embeddings:
         tasks.append(("embeddings", embeddings_task(args.embedding_model)))

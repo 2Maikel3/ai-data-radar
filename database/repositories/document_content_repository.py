@@ -79,3 +79,21 @@ class DocumentContentRepository:
             self.session.flush()
 
         return content
+
+
+def get_full_text(session: Session, document_id: UUID) -> str | None:
+    """The most recent successfully extracted text of a document, if any."""
+    from database.models.document_version import DocumentVersion
+
+    return session.scalar(
+        select(DocumentContent.content_text)
+        .join(
+            DocumentVersion, DocumentVersion.id == DocumentContent.document_version_id
+        )
+        .where(
+            DocumentVersion.document_id == document_id,
+            DocumentContent.extraction_status == "extracted",
+        )
+        .order_by(DocumentContent.retrieved_at.desc())
+        .limit(1)
+    )
