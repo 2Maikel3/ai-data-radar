@@ -15,7 +15,8 @@ Heuristics (all in this file so they are easy to tune):
 * AI/data relevance: how close the document's topics are to AI, data science
   and data engineering;
 * applicability and evidence: fixed by content type (software releases are
-  directly usable and primary sources; preprints are not peer reviewed);
+  directly usable and primary sources; blog posts are secondary, opinionated
+  sources; preprints are not peer reviewed);
 * interest: share of the document's topics that the user has saved to read,
   understood or implemented.
 """
@@ -58,8 +59,8 @@ ADJACENT_TOPICS = {
     "programming-languages",
 }
 OTHER_TOPIC_VALUE = 0.3
-APPLICABILITY = {"release": 0.9, "model": 0.8, "research": 0.4}
-EVIDENCE = {"release": 0.9, "model": 0.6, "research": 0.4}
+APPLICABILITY = {"release": 0.9, "model": 0.8, "article": 0.6, "research": 0.4}
+EVIDENCE = {"release": 0.9, "model": 0.6, "article": 0.5, "research": 0.4}
 LIKED_STATUSES = {"reading", "understood", "implemented"}
 
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")

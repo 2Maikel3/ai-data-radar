@@ -66,3 +66,13 @@ def test_interest_comes_from_the_library():
         == 0.5
     )
     assert score(topics=["databases"], liked=set()).components["interest"] is None
+
+
+def test_articles_do_not_outrank_releases_just_for_missing_components():
+    now = datetime(2026, 12, 12, tzinfo=UTC)
+    common = dict(published_at=now, topics=["machine-learning"], now=now)
+    article = score_document(content_type="article", title="A post", **common)
+    release = score_document(content_type="release", title="lib 2.0.0", **common)
+    assert article.components["applicability"] is not None
+    assert article.components["evidence"] is not None
+    assert article.score < release.score
