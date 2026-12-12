@@ -78,6 +78,22 @@ url = "https://github.blog/ai-and-ml/feed/"
 categories = ["artificial-intelligence", "software-engineering"]
 
 # Hacker News stories (last 7 days) above a score threshold.
+
+[[feed]]
+name = "Mistral AI News"
+url = "https://mistral.ai/rss.xml"
+categories = ["artificial-intelligence"]
+
+[[feed]]
+name = "dbt Blog"
+url = "https://www.getdbt.com/blog/rss.xml"
+categories = ["data-engineering"]
+
+[[feed]]
+name = "DuckDB Blog"
+url = "https://duckdb.org/feed.xml"
+categories = ["data-engineering", "databases"]
+
 [[hacker_news]]
 query = "LLM"
 min_points = 150
