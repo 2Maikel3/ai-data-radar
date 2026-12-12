@@ -1,0 +1,45 @@
+# Fixed questions to check "Preguntar" after any change to retrieval or prompts.
+# `expect`: lowercase terms; the question passes if ANY appears in the title or
+# abstract of one of the top sources. `expect = []` means the radar has nothing
+# related, so the answer must be "no info".
+# Edit freely, but keep expectations true for what the radar really collects.
+
+[[q]]
+question = "¿Qué hay de nuevo en MLflow?"
+expect = ["mlflow"]
+
+[[q]]
+question = "¿Qué cambió en las últimas versiones de scikit-learn?"
+expect = ["scikit-learn"]
+
+[[q]]
+question = "¿Qué trabajos hay sobre detección de anomalías en series temporales?"
+expect = ["anomal", "time series", "time-series"]
+
+[[q]]
+question = "¿Qué novedades hay sobre agentes de IA?"
+expect = ["agent"]
+
+[[q]]
+question = "¿Se ha publicado algo sobre generación de vídeo con modelos de difusión?"
+expect = ["video", "diffusion"]
+
+[[q]]
+question = "¿Qué hay sobre RAG y recuperación de información con LLMs?"
+expect = ["retrieval", "rag"]
+
+[[q]]
+question = "¿Qué novedades hay de PyTorch?"
+expect = ["pytorch"]
+
+[[q]]
+question = "¿Hay algo nuevo sobre bases de datos analíticas como DuckDB?"
+expect = ["duckdb", "database"]
+
+[[q]]
+question = "¿Cómo se hace una paella valenciana?"
+expect = []
+
+[[q]]
+question = "¿Quién ganó el último mundial de fútbol?"
+expect = []
