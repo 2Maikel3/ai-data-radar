@@ -59,7 +59,7 @@ def test_interest_comes_from_the_library():
             ("to_review", ["statistics"]),
         ]
     )
-    assert liked == {"databases"}
+    assert liked == {"databases", "statistics"}  # saving to review counts as interest
     assert score(topics=["databases"], liked=liked).components["interest"] == 1.0
     assert (
         score(topics=["databases", "robotics"], liked=liked).components["interest"]
@@ -76,3 +76,28 @@ def test_articles_do_not_outrank_releases_just_for_missing_components():
     assert article.components["applicability"] is not None
     assert article.components["evidence"] is not None
     assert article.score < release.score
+
+
+def test_discarded_topics_lower_interest():
+    from intelligence.ranking.relevance import TopicPreferences
+
+    now = datetime(2026, 12, 12, tzinfo=UTC)
+    common = {
+        "content_type": "research",
+        "title": "t",
+        "published_at": now,
+        "topics": ["robotics"],
+        "now": now,
+    }
+    neutral = score_document(liked={"machine-learning"}, **common)
+    penalised = score_document(
+        liked=TopicPreferences({"machine-learning"}, {"robotics"}), **common
+    )
+    assert penalised.components["interest"] == 0.0
+    assert penalised.score <= neutral.score
+    only_dislikes = score_document(liked=TopicPreferences((), {"robotics"}), **common)
+    assert only_dislikes.components["interest"] == 0.0
+    assert (
+        score_document(liked=TopicPreferences(), **common).components["interest"]
+        is None
+    )

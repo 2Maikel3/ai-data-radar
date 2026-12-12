@@ -25,7 +25,13 @@ from database.models.ingestion_run import IngestionRun
 from database.models.note import Note
 from database.models.source import Source
 from database.models.user_library import UserLibrary
-from intelligence.ranking.relevance import LIKED_STATUSES, Relevance, score_document
+from intelligence.ranking.relevance import (
+    DISLIKED_STATUSES,
+    LIKED_STATUSES,
+    Relevance,
+    TopicPreferences,
+    score_document,
+)
 from intelligence.summarization.digest import ANALYSIS_TYPE
 
 MAX_LIMIT = 100
@@ -312,15 +318,19 @@ def documents_by_ids(session: Session, ids: list[str]) -> list[DocumentSummary]:
 
 
 def liked_topic_slugs(session: Session) -> set[str]:
-    """Topics of documents the user saved as reading, understood or implemented."""
-    rows = session.execute(
-        select(Category.slug)
-        .join(DocumentCategory, DocumentCategory.category_id == Category.id)
-        .join(UserLibrary, UserLibrary.document_id == DocumentCategory.document_id)
-        .where(UserLibrary.status.in_(LIKED_STATUSES))
-        .distinct()
-    )
-    return {slug for (slug,) in rows}
+    """Topic preferences learnt from the library (liked set with ``.disliked``)."""
+
+    def topics(statuses: set[str]) -> set[str]:
+        rows = session.execute(
+            select(Category.slug)
+            .join(DocumentCategory, DocumentCategory.category_id == Category.id)
+            .join(UserLibrary, UserLibrary.document_id == DocumentCategory.document_id)
+            .where(UserLibrary.status.in_(statuses))
+            .distinct()
+        )
+        return {slug for (slug,) in rows}
+
+    return TopicPreferences(topics(LIKED_STATUSES), topics(DISLIKED_STATUSES))
 
 
 def score_summary(item: DocumentSummary, liked: set[str]) -> Relevance:

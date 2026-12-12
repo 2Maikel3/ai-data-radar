@@ -211,6 +211,25 @@ export function DocumentCard({
           <Icon name="chevron" className="h-3.5 w-3.5 opacity-60" />
         </label>
 
+        {!status && (
+          <button
+            onClick={() => void run(() => setLibraryStatus(doc.id, "to_review"))}
+            className={buttonGhost}
+            title="Guarda el documento y hace que temas parecidos suban en la relevancia"
+          >
+            👍 Me interesa
+          </button>
+        )}
+        {status !== "discarded" && (
+          <button
+            onClick={() => void run(() => setLibraryStatus(doc.id, "discarded"))}
+            className={buttonGhost}
+            title="Lo descarta y hace que temas parecidos bajen en la relevancia"
+          >
+            👎 No me interesa
+          </button>
+        )}
+
         <button
           onClick={() => setNotesOpen((v) => !v)}
           aria-expanded={notesOpen}

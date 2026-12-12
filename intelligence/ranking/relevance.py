@@ -17,8 +17,8 @@ Heuristics (all in this file so they are easy to tune):
 * applicability and evidence: fixed by content type (software releases are
   directly usable and primary sources; blog posts are secondary, opinionated
   sources; preprints are not peer reviewed);
-* interest: share of the document's topics that the user has saved to read,
-  understood or implemented.
+* interest: share of the document's topics the user saved or is reading,
+  minus the share of topics of documents they discarded.
 """
 
 from __future__ import annotations
@@ -61,7 +61,21 @@ ADJACENT_TOPICS = {
 OTHER_TOPIC_VALUE = 0.3
 APPLICABILITY = {"release": 0.9, "model": 0.8, "article": 0.6, "research": 0.4}
 EVIDENCE = {"release": 0.9, "model": 0.6, "article": 0.5, "research": 0.4}
-LIKED_STATUSES = {"reading", "understood", "implemented"}
+LIKED_STATUSES = {"to_review", "reading", "understood", "implemented"}
+DISLIKED_STATUSES = {"discarded"}
+
+
+class TopicPreferences(set[str]):
+    """Liked topic slugs, carrying the disliked ones as ``.disliked``.
+
+    A ``set`` subclass so every caller that already passes ``liked`` around
+    keeps working unchanged.
+    """
+
+    def __init__(self, liked=(), disliked=()):
+        super().__init__(liked)
+        self.disliked: frozenset[str] = frozenset(disliked)
+
 
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _PRERELEASE = re.compile(
@@ -107,9 +121,12 @@ def _ai_data(topics: Iterable[str]) -> float | None:
 
 
 def _interest(topics: list[str], liked_topics: set[str]) -> float | None:
-    if not topics or not liked_topics:
+    disliked = getattr(liked_topics, "disliked", frozenset())
+    if not topics or not (liked_topics or disliked):
         return None
-    return sum(t in liked_topics for t in topics) / len(topics)
+    liked_share = sum(t in liked_topics for t in topics) / len(topics)
+    disliked_share = sum(t in disliked for t in topics) / len(topics)
+    return max(0.0, liked_share - disliked_share)
 
 
 def liked_topics(entries: Iterable[tuple[str, Iterable[str]]]) -> set[str]:
@@ -134,7 +151,7 @@ def score_document(
         "ai_data": _ai_data(topics),
         "applicability": APPLICABILITY.get(content_type),
         "evidence": EVIDENCE.get(content_type),
-        "interest": _interest(topics, liked or set()),
+        "interest": _interest(topics, liked if liked is not None else set()),
     }
     available = {k: v for k, v in components.items() if v is not None}
     total_weight = sum(WEIGHTS[k] for k in available)
