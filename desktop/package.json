@@ -1,0 +1,16 @@
+{
+  "name": "ai-data-radar-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop shell for AI & Data Radar: starts the local API and panel and shows them in a window.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "pack": "node scripts/pack.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^38.0.0"
+  }
+}

@@ -26,3 +26,18 @@ library, notes and the vectors as pgvector `vector(1024)`.
    (about 20 MB plus vectors); later runs are incremental.
 
 Free projects pause after a week without activity; the daily sync keeps it awake.
+
+# Desktop app
+
+`desktop/` is an Electron shell: it starts the local API (:8000) and panel (:3000)
+if they are not already running, shows the panel in a window and stops only what
+it started when you quit. Ollama is still started on demand by the API.
+
+```bash
+cd desktop && npm install && npm run pack
+```
+
+This builds `desktop/dist/AI & Data Radar-darwin-arm64/AI & Data Radar.app`; drag it
+to Applications. It remembers the project folder it was built from. The panel
+must be built once (`cd web && npm run build`). The app is not code-signed: the
+first time, right-click it and choose Open.
