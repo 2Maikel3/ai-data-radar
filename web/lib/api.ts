@@ -118,3 +118,32 @@ export async function summarizeDocument(
   }
   return (await response.json()) as RadarDocument;
 }
+
+export interface Answer {
+  answer: string;
+  keywords: string[];
+  sources: RadarDocument[];
+  cited: number[];
+  model_name: string | null;
+  kind: string;
+}
+
+export async function askQuestion(question: string): Promise<Answer> {
+  const response = await fetch("/api/ask", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // keep the status text
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as Answer;
+}

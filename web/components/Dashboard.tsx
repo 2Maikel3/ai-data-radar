@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+
+import { AskPanel } from "@/components/AskPanel";
 import ReactMarkdown from "react-markdown";
 import {
   fetchCategories,
@@ -30,7 +32,7 @@ const TYPE_BADGE: Record<ContentType, string> = {
   model: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
 };
 
-type View = "feed" | "digest";
+type View = "feed" | "digest" | "ask";
 
 function formatDate(value: string | null): string {
   if (!value) return "fecha desconocida";
@@ -223,7 +225,7 @@ export default function Dashboard() {
           </p>
         </div>
         <nav className="flex gap-1 rounded-lg bg-neutral-100 p-1 text-sm dark:bg-neutral-900">
-          {(["feed", "digest"] as const).map((v) => (
+          {(["feed", "ask", "digest"] as const).map((v) => (
             <button
               key={v}
               onClick={() => setView(v)}
@@ -231,7 +233,7 @@ export default function Dashboard() {
                 view === v ? "bg-white font-medium shadow-sm dark:bg-neutral-800" : "text-neutral-500"
               }`}
             >
-              {v === "feed" ? "Radar" : "Digest de hoy"}
+              {v === "feed" ? "Radar" : v === "ask" ? "Preguntar" : "Digest de hoy"}
             </button>
           ))}
         </nav>
@@ -244,7 +246,9 @@ export default function Dashboard() {
         </div>
       )}
 
-      {view === "digest" ? (
+      {view === "ask" ? (
+        <AskPanel />
+      ) : view === "digest" ? (
         <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
           {digest === undefined ? (
             <p className="text-neutral-500">Cargando…</p>
