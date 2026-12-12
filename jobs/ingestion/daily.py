@@ -24,6 +24,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
+from backend.app.services.library_summaries import summarize_library
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 from ingestion.pipeline.feeds_service import (
     ArticleIngestionService,
@@ -206,14 +207,21 @@ def digest_task(model: str) -> IngestionTask:
         # Ollama only runs while the digest is being generated.
         with OllamaServer() as server:
             provider = open_provider(model) if server.start() else None
+            library_note = "off"
             try:
                 digest, path = generate_digest(session, provider)
+                if provider is not None:
+                    stats = summarize_library(session, provider)
+                    library_note = f"{stats.summarized}/{stats.pending}" + (
+                        f" failed={stats.failed}" if stats.failed else ""
+                    )
             finally:
                 if provider is not None:
                     provider.close()
         summary = (
             f"items={len(digest.items)} ai={digest.ai_model or 'off'} "
-            f"ai_failures={digest.ai_failures} file={path}"
+            f"ai_failures={digest.ai_failures} library_summaries={library_note} "
+            f"file={path}"
         )
         return TaskOutcome(name="digest", status="completed", summary=summary)
 
