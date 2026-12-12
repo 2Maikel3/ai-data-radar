@@ -302,7 +302,33 @@ job (new or changed documents only). Measurements:
   check, keeps the last 14 automatic copies in `storage/backups/`); it runs
   first in the daily job.
 
+### Added 2026-12-12 (all rule-based, no AI unless stated)
+
+- **More sources**: `config/feeds.toml` lists 15 blogs/newsletters (RSS/Atom) and
+  5 Hacker News queries (Algolia API, score threshold). Items become
+  `content_type = "article"`, identified by their normalised URL, so the same link
+  from two sources is one document. Reddit is skipped (needs OAuth).
+- **Entities and trends**: `config/entities.toml` is a dictionary (models,
+  libraries, companies, techniques...). `intelligence/entities/tagger.py` links
+  documents to entities (`mentions`, with title/abstract as evidence) using the
+  existing `entities` and `document_entities` tables. `/api/trends` compares
+  distinct documents in the last N days with the N days before. Early on the
+  comparison is skewed because the database only holds what was ingested so far.
+- **Weekly digest**: `jobs/reports/weekly_digest.py`, written by the daily job on
+  Sunday (or Monday if missed) to `storage/digests/weekly/YYYY-Www.md`. It uses
+  the relevance score, existing AI summaries and trends; it calls no model.
+- **Alerts**: `config/alerts.toml` (keywords and author names) matched against
+  recent documents on every request to `/api/alerts`; there is no stored state.
+- **Library summaries**: the digest step also summarizes saved (non-discarded)
+  documents that have none, in the same Ollama session.
+- **Relevance in "Preguntar"**: the best fused BM25+vector candidates are
+  re-ranked with 75 % match / 25 % relevance score.
+- Daily job order now: backup, arXiv, GitHub, Hugging Face, feeds, Hacker News,
+  entities, embeddings, digest (+library summaries), weekly digest.
+  GitHub's unauthenticated limit is 60 requests/hour: running the job many times
+  in one hour ends `partial`; one run per day is fine.
+
 ### Not built yet
 
-Entity extraction, trend analysis, full-text retrieval of papers, automatic
-restore test, and authentication. Everything above was built local-first.
+Full-text retrieval of papers, authentication, and the final step (cloud
+database and an app/web); see `docs/ROADMAP.md`.
