@@ -5,7 +5,7 @@ still writes a digest with plain excerpts. Never touches ingestion state.
 
 Usage:
     python -m jobs.reports.daily_digest
-    python -m jobs.reports.daily_digest --since-hours 48 --model qwen3:8b
+    python -m jobs.reports.daily_digest --since-hours 48 --model qwen3:4b
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
 from intelligence.providers.base import LLMProvider
 from intelligence.providers.ollama import (
-    DEFAULT_MODEL,
     OllamaProvider,
     OllamaServer,
 )
@@ -70,7 +70,7 @@ def open_provider(model: str) -> OllamaProvider | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since-hours", type=int, default=36)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", default=settings.summary_model)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--no-ai", action="store_true")
     args = parser.parse_args(argv)

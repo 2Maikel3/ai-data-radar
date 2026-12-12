@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
 from backend.app.services import radar_queries as queries
 from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
 from database.session import get_db
@@ -24,7 +25,7 @@ _DIGEST_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.md")
 
 SessionDep = Annotated[Session, Depends(get_db)]
 
-shared_ollama = SharedOllama()
+shared_ollama = SharedOllama(model_name=settings.summary_model)
 _summarizer = OnDemandSummarizer(shared_ollama)
 
 

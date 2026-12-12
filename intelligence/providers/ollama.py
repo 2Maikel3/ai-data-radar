@@ -17,7 +17,7 @@ import httpx
 from intelligence.providers.base import LLMProviderError, LLMResult, LLMUsage
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen3:8b"
+DEFAULT_MODEL = "qwen3:4b"
 
 
 class OllamaProvider:

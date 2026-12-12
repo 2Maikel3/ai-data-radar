@@ -22,6 +22,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 from ingestion.pipeline.github_releases_service import GithubReleasesIngestionService
 from ingestion.pipeline.huggingface_service import HuggingFaceIngestionService
@@ -175,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
     parser.add_argument("--huggingface-limit", type=int, default=30)
-    parser.add_argument("--digest-model", default="qwen3:8b")
+    parser.add_argument("--digest-model", default=settings.summary_model)
     parser.add_argument("--no-digest", action="store_true")
     args = parser.parse_args(argv)
 

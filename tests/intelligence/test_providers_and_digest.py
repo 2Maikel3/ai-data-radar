@@ -81,7 +81,7 @@ def test_ollama_errors_are_wrapped(response):
 
 def test_is_available_checks_installed_model():
     def with_model(request):
-        return httpx.Response(200, json={"models": [{"name": "qwen3:8b"}]})
+        return httpx.Response(200, json={"models": [{"name": "qwen3:4b"}]})
 
     def without_model(request):
         return httpx.Response(200, json={"models": []})

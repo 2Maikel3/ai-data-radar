@@ -11,6 +11,9 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./storage/ai_data_radar.db"
 
+    # Local Ollama model used for summaries (see docs/benchmarks/).
+    summary_model: str = "qwen3:4b"
+
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(
