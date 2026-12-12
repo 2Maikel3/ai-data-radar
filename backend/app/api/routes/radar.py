@@ -1,0 +1,185 @@
+"""Read-only radar endpoints. Keep logic in ``radar_queries``."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, field_validator
+from sqlalchemy.orm import Session
+
+from backend.app.services import radar_queries as queries
+from database.session import get_db
+
+router = APIRouter(prefix="/api", tags=["Radar"])
+
+DIGEST_DIR = Path("storage/digests")
+_DIGEST_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.md")
+
+SessionDep = Annotated[Session, Depends(get_db)]
+
+
+class UTCModel(BaseModel):
+    """SQLite returns naive datetimes; they are stored as UTC, so say so."""
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _assume_utc(cls, value):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+
+class CategoryOut(BaseModel):
+    slug: str
+    name: str
+
+
+class AISummaryOut(UTCModel):
+    text: str
+    provider: str
+    model_name: str
+    created_at: datetime
+    # The summary is the model's interpretation of the source text.
+    kind: str = "ai_interpretation"
+
+
+class DocumentOut(UTCModel):
+    id: UUID
+    title: str
+    content_type: str
+    abstract: str | None
+    url: str | None
+    published_at: datetime | None
+    discovered_at: datetime
+    categories: list[CategoryOut]
+    ai_summary: AISummaryOut | None
+
+
+class DocumentPage(BaseModel):
+    items: list[DocumentOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class CategoryCount(CategoryOut):
+    count: int
+
+
+class SourceStatusOut(UTCModel):
+    name: str
+    last_success_at: datetime | None
+    last_run_status: str | None
+    last_run_finished_at: datetime | None
+
+
+class StatsOut(BaseModel):
+    documents_by_type: dict[str, int]
+    sources: list[SourceStatusOut]
+
+
+class DigestOut(BaseModel):
+    date: date
+    markdown: str
+
+
+def _to_out(item: queries.DocumentSummary) -> DocumentOut:
+    document = item.document
+    summary = item.ai_summary
+    return DocumentOut(
+        id=document.id,
+        title=document.title,
+        content_type=document.content_type,
+        abstract=document.abstract,
+        url=document.canonical_url,
+        published_at=document.published_at,
+        discovered_at=document.discovered_at,
+        categories=[CategoryOut(slug=c.slug, name=c.name) for c in item.categories],
+        ai_summary=(
+            AISummaryOut(
+                text=summary.structured_output.get("summary", ""),
+                provider=summary.provider,
+                model_name=summary.model_name,
+                created_at=summary.created_at,
+            )
+            if summary
+            else None
+        ),
+    )
+
+
+@router.get("/documents", response_model=DocumentPage)
+def list_documents(
+    session: SessionDep,
+    content_type: Annotated[
+        str | None, Query(pattern="^(research|release|model)$")
+    ] = None,
+    category: str | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=queries.MAX_LIMIT)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DocumentPage:
+    items, total = queries.search_documents(
+        session,
+        content_type=content_type,
+        category_slug=category,
+        text=q,
+        limit=limit,
+        offset=offset,
+    )
+    return DocumentPage(
+        items=[_to_out(i) for i in items], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get("/documents/{document_id}", response_model=DocumentOut)
+def get_document(document_id: UUID, session: SessionDep) -> DocumentOut:
+    item = queries.get_document(session, document_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return _to_out(item)
+
+
+@router.get("/categories", response_model=list[CategoryCount])
+def list_categories(session: SessionDep) -> list[CategoryCount]:
+    return [
+        CategoryCount(slug=c.slug, name=c.name, count=count)
+        for c, count in queries.category_counts(session)
+    ]
+
+
+@router.get("/stats", response_model=StatsOut)
+def get_stats(session: SessionDep) -> StatsOut:
+    return StatsOut(
+        documents_by_type=queries.type_counts(session),
+        sources=[
+            SourceStatusOut(
+                name=s.name,
+                last_success_at=s.last_success_at,
+                last_run_status=s.last_run_status,
+                last_run_finished_at=s.last_run_finished_at,
+            )
+            for s in queries.source_statuses(session)
+        ],
+    )
+
+
+@router.get("/digest/latest", response_model=DigestOut)
+def latest_digest() -> DigestOut:
+    files = (
+        sorted(p for p in DIGEST_DIR.glob("*.md") if _DIGEST_NAME.fullmatch(p.name))
+        if DIGEST_DIR.is_dir()
+        else []
+    )
+    if not files:
+        raise HTTPException(status_code=404, detail="No digest generated yet")
+    latest = files[-1]
+    return DigestOut(
+        date=date.fromisoformat(latest.stem),
+        markdown=latest.read_text(encoding="utf-8"),
+    )
