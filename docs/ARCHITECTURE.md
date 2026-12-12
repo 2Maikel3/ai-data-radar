@@ -214,3 +214,67 @@ ADR-007: Separate ingestion from AI processing.
 
 These decisions are initial architectural decisions and
 must be revisited if implementation evidence justifies a change.
+
+## 10. Current implementation (as of 2026-12-12)
+
+What exists today, versus the target design above.
+
+```
+ launchd 7:30 ──► jobs.ingestion.daily
+                   │
+                   ├─ arXiv connector ───────┐
+                   ├─ GitHub Releases ───────┤  normalize ► identifiers ► dedupe
+                   ├─ Hugging Face trending ─┘  (provenance + versions kept)
+                   │                                   │
+                   │                       rule-based classification
+                   │                       (no AI: category mappings)
+                   │                                   ▼
+                   │                        SQLite (WAL) + FTS5 index
+                   │                                   ▲            ▲
+                   └─ digest step ── Ollama ──► ai_analyses/usage   │
+                      (starts on demand, qwen3:4b, stops after)     │
+                                                                    │
+ Browser ► Next.js :3000 ──/api proxy──► FastAPI :8000 ─────────────┘
+           (panel)                       read-only queries, BM25 search,
+                                         POST /documents/{id}/summary ─► Ollama
+```
+
+### Where a model is used, and where it is not
+
+| Task | Technique | Model? |
+|---|---|---|
+| Ingestion, normalization, deduplication | Deterministic code, stable identifiers | No |
+| Topic classification | Fixed mappings (arXiv category, Hugging Face task, watch list) | No |
+| Search and ranking | SQLite FTS5 + BM25 (title weighted 5×, prefix, accent folding) | No |
+| Summaries (daily digest and the "Resumir" button) | Local LLM through the `LLMProvider` interface | qwen3:4b (Ollama) |
+
+The summarization model was chosen by measurement; see
+`docs/benchmarks/summarizers-2026-12-12.md`. It is configurable with
+`SUMMARY_MODEL`.
+
+### Search and similarity
+
+Search is lexical, not semantic. A query becomes `"word"* AND "word"*`: every
+word must appear (as a prefix) in the title or abstract, accents ignored. Each
+user term is quoted, so FTS5 operators typed by the user are plain text.
+Results are ordered by BM25 (a TF-IDF-family score: rare words and short
+documents weigh more) with the title weighted 5× the abstract, then by date.
+There are no embeddings yet, so "similar documents" by meaning is not
+available; `pgvector` or a small local embedding model are the natural next
+steps if lexical search proves insufficient.
+
+### Data rules that matter
+
+- AI output is stored as versioned rows (`ai_analyses`, `ai_usage`) and shown
+  labelled as AI interpretation; source data is never overwritten by it.
+- Ingestion never depends on AI. Without Ollama the digest still lists items
+  with an excerpt.
+- Ollama is not a boot service: the jobs and the API start it when needed and
+  stop it afterwards (the API after 2 minutes idle).
+- FTS5 is SQLite-specific (`database/fts.py`); on Postgres it is replaced by a
+  `tsvector` index behind the same query function.
+
+### Not built yet
+
+Personal library and notes, relevance scoring, automatic database backups,
+semantic similarity, entity extraction, trend analysis, and authentication.
