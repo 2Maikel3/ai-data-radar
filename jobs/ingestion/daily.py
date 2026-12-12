@@ -135,6 +135,24 @@ def digest_task(model: str) -> IngestionTask:
     return run
 
 
+def backup_task(keep: int) -> IngestionTask:
+    """Runs first: a consistent copy of the database before anything changes."""
+
+    def run(session: Session) -> TaskOutcome:
+        from jobs.maintenance.backup_database import backup_database, sqlite_path
+
+        result = backup_database(
+            sqlite_path(settings.database_url), Path("storage/backups"), keep=keep
+        )
+        return TaskOutcome(
+            "backup",
+            "completed",
+            f"file={result.path.name} bytes={result.size_bytes} pruned={result.pruned}",
+        )
+
+    return run
+
+
 def embeddings_task(model: str) -> IngestionTask:
     """Vectorize new or changed documents. Skipped (not failed) without Ollama."""
 
@@ -204,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--digest-model", default=settings.summary_model)
     parser.add_argument("--embedding-model", default=settings.embedding_model)
     parser.add_argument("--no-embeddings", action="store_true")
+    parser.add_argument("--no-backup", action="store_true")
+    parser.add_argument("--backup-keep", type=int, default=14)
     parser.add_argument("--no-digest", action="store_true")
     args = parser.parse_args(argv)
 
@@ -214,7 +234,10 @@ def main(argv: list[str] | None = None) -> int:
 
     from database.session import SessionLocal
 
-    tasks: list[tuple[str, IngestionTask]] = [
+    tasks: list[tuple[str, IngestionTask]] = []
+    if not args.no_backup:
+        tasks.append(("backup", backup_task(args.backup_keep)))
+    tasks += [
         ("arxiv", arxiv_task(args.arxiv_max_results)),
         ("github_releases", github_releases_task(args.watchlist)),
         ("huggingface", huggingface_task(args.huggingface_limit)),
