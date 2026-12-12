@@ -5,14 +5,20 @@ import { useEffect, useState } from "react";
 import { AskPanel } from "@/components/AskPanel";
 import ReactMarkdown from "react-markdown";
 import {
+  LIBRARY_LABELS,
+  addNote,
+  deleteNote,
   fetchCategories,
   fetchDocuments,
   fetchLatestDigest,
   fetchStats,
+  removeFromLibrary,
+  setLibraryStatus,
   summarizeDocument,
   type CategoryCount,
   type ContentType,
   type Digest,
+  type LibraryStatus,
   type DocumentPage,
   type RadarDocument,
   type Stats,
@@ -56,6 +62,20 @@ function DocumentCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [personalError, setPersonalError] = useState<string | null>(null);
+
+  async function personal(action: () => Promise<RadarDocument | void>) {
+    setPersonalError(null);
+    try {
+      const updated = await action();
+      if (updated) onUpdated(updated);
+    } catch (e) {
+      setPersonalError(errorMessage(e));
+    }
+  }
 
   async function summarize(force: boolean) {
     setBusy(true);
@@ -121,6 +141,90 @@ function DocumentCard({
           </span>
         )}
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <select
+          aria-label="Biblioteca personal"
+          value={doc.library?.status ?? ""}
+          onChange={(e) => {
+            const value = e.target.value as LibraryStatus | "";
+            void personal(() =>
+              value === "" ? removeFromLibrary(doc.id) : setLibraryStatus(doc.id, value),
+            );
+          }}
+          className="rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
+        >
+          <option value="">Guardar en mi biblioteca…</option>
+          {(Object.keys(LIBRARY_LABELS) as LibraryStatus[]).map((status) => (
+            <option key={status} value={status}>
+              {LIBRARY_LABELS[status]}
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={() => setNotesOpen((open) => !open)}
+          className="rounded border border-neutral-300 px-2.5 py-1 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        >
+          Notas{doc.notes.length > 0 ? ` (${doc.notes.length})` : ""}
+        </button>
+        {personalError && (
+          <span role="alert" className="text-red-700 dark:text-red-300">
+            {personalError}
+          </span>
+        )}
+      </div>
+      {notesOpen && (
+        <div className="mt-2 space-y-2 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
+          {doc.notes.map((note) => (
+            <div key={note.id} className="flex items-start justify-between gap-2">
+              <p className="whitespace-pre-wrap">
+                {note.content}{" "}
+                <span className="text-xs text-neutral-500">{formatDate(note.created_at)}</span>
+              </p>
+              <button
+                aria-label="Borrar nota"
+                onClick={() =>
+                  void personal(async () => {
+                    await deleteNote(note.id);
+                    return { ...doc, notes: doc.notes.filter((n) => n.id !== note.id) };
+                  })
+                }
+                className="text-neutral-500 hover:text-red-700"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const content = draft.trim();
+              if (!content) return;
+              void personal(async () => {
+                const updated = await addNote(doc.id, content);
+                setDraft("");
+                return updated;
+              });
+            }}
+            className="flex gap-2"
+          >
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Escribe una nota…"
+              rows={2}
+              maxLength={5000}
+              className="flex-1 rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
+            />
+            <button
+              type="submit"
+              disabled={!draft.trim()}
+              className="self-end rounded bg-neutral-900 px-3 py-1 text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+            >
+              Añadir
+            </button>
+          </form>
+        </div>
+      )}
       {doc.categories.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {doc.categories.map((c) => (
@@ -143,6 +247,7 @@ export default function Dashboard() {
   const [category, setCategory] = useState<string | undefined>();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [library, setLibrary] = useState<"any" | LibraryStatus | undefined>();
   const [offset, setOffset] = useState(0);
 
   const [stats, setStats] = useState<Stats | null>(null);
@@ -176,7 +281,7 @@ export default function Dashboard() {
   useEffect(() => {
     const controller = new AbortController();
     fetchDocuments(
-      { contentType, category, q: query, limit: PAGE_SIZE, offset },
+      { contentType, category, q: query, library, limit: PAGE_SIZE, offset },
       controller.signal,
     )
       .then((result) => {
@@ -187,7 +292,7 @@ export default function Dashboard() {
         if (!controller.signal.aborted) setError(errorMessage(e));
       });
     return () => controller.abort();
-  }, [contentType, category, query, offset]);
+  }, [contentType, category, query, library, offset]);
 
   useEffect(() => {
     if (view !== "digest" || digest !== undefined) return;
@@ -331,6 +436,23 @@ export default function Dashboard() {
                   </button>
                 ))}
               </div>
+              <select
+                aria-label="Filtrar por biblioteca"
+                value={library ?? ""}
+                onChange={(e) => {
+                  setLibrary((e.target.value || undefined) as typeof library);
+                  setOffset(0);
+                }}
+                className="rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700"
+              >
+                <option value="">Toda la colección</option>
+                <option value="any">Mi biblioteca (todo)</option>
+                {(Object.keys(LIBRARY_LABELS) as LibraryStatus[]).map((status) => (
+                  <option key={status} value={status}>
+                    {LIBRARY_LABELS[status]}
+                  </option>
+                ))}
+              </select>
               <input
                 type="search"
                 value={search}

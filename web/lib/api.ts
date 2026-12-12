@@ -13,6 +13,27 @@ export interface AISummary {
   kind: "ai_interpretation";
 }
 
+export type LibraryStatus =
+  | "to_review"
+  | "reading"
+  | "understood"
+  | "implemented"
+  | "discarded";
+
+export const LIBRARY_LABELS: Record<LibraryStatus, string> = {
+  to_review: "Por revisar",
+  reading: "Leyendo",
+  understood: "Entendido",
+  implemented: "Implementado",
+  discarded: "Descartado",
+};
+
+export interface Note {
+  id: string;
+  content: string;
+  created_at: string;
+}
+
 export interface RadarDocument {
   id: string;
   title: string;
@@ -24,6 +45,8 @@ export interface RadarDocument {
   discovered_at: string;
   categories: Category[];
   ai_summary: AISummary | null;
+  library: { status: LibraryStatus; saved_at: string } | null;
+  notes: Note[];
 }
 
 export interface DocumentPage {
@@ -66,6 +89,7 @@ export interface DocumentQuery {
   contentType?: ContentType;
   category?: string;
   q?: string;
+  library?: "any" | LibraryStatus;
   limit?: number;
   offset?: number;
 }
@@ -75,6 +99,7 @@ export function fetchDocuments(query: DocumentQuery, signal?: AbortSignal) {
   if (query.contentType) params.set("content_type", query.contentType);
   if (query.category) params.set("category", query.category);
   if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.library) params.set("library", query.library);
   params.set("limit", String(query.limit ?? 20));
   params.set("offset", String(query.offset ?? 0));
   return getJson<DocumentPage>(`/api/documents?${params}`, signal);
@@ -147,3 +172,39 @@ export async function askQuestion(question: string): Promise<Answer> {
   }
   return (await response.json()) as Answer;
 }
+
+async function send<T>(
+  path: string,
+  method: "PUT" | "POST" | "DELETE",
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const data = (await response.json()) as { detail?: unknown };
+      if (typeof data.detail === "string") detail = data.detail;
+    } catch {
+      // keep the status text
+    }
+    throw new Error(detail);
+  }
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+}
+
+export const setLibraryStatus = (id: string, status: LibraryStatus) =>
+  send<RadarDocument>(`/api/documents/${id}/library`, "PUT", { status });
+
+export const removeFromLibrary = (id: string) =>
+  send<RadarDocument>(`/api/documents/${id}/library`, "DELETE");
+
+export const addNote = (id: string, content: string) =>
+  send<RadarDocument>(`/api/documents/${id}/notes`, "POST", { content });
+
+export const deleteNote = (noteId: string) =>
+  send<void>(`/api/notes/${noteId}`, "DELETE");

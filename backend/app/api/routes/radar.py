@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
+from backend.app.services import library
 from backend.app.services import radar_queries as queries
 from backend.app.services.rag import RagService
 from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
@@ -70,6 +71,17 @@ class AISummaryOut(UTCModel):
     kind: str = "ai_interpretation"
 
 
+class NoteOut(UTCModel):
+    id: UUID
+    content: str
+    created_at: datetime
+
+
+class LibraryOut(UTCModel):
+    status: str
+    saved_at: datetime
+
+
 class DocumentOut(UTCModel):
     id: UUID
     title: str
@@ -81,6 +93,8 @@ class DocumentOut(UTCModel):
     discovered_at: datetime
     categories: list[CategoryOut]
     ai_summary: AISummaryOut | None
+    library: LibraryOut | None = None
+    notes: list[NoteOut] = []
 
 
 class DocumentPage(BaseModel):
@@ -124,6 +138,15 @@ def _to_out(item: queries.DocumentSummary) -> DocumentOut:
         published_at=document.published_at,
         discovered_at=document.discovered_at,
         categories=[CategoryOut(slug=c.slug, name=c.name) for c in item.categories],
+        library=(
+            LibraryOut(status=item.library.status, saved_at=item.library.saved_at)
+            if item.library
+            else None
+        ),
+        notes=[
+            NoteOut(id=n.id, content=n.content, created_at=n.created_at)
+            for n in item.notes
+        ],
         ai_summary=(
             AISummaryOut(
                 text=summary.structured_output.get("summary", ""),
@@ -145,6 +168,10 @@ def list_documents(
     ] = None,
     category: str | None = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    library: Annotated[
+        str | None,
+        Query(pattern="^(any|to_review|reading|understood|implemented|discarded)$"),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=queries.MAX_LIMIT)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DocumentPage:
@@ -153,6 +180,7 @@ def list_documents(
         content_type=content_type,
         category_slug=category,
         text=q,
+        library_status=library,
         limit=limit,
         offset=offset,
     )
@@ -253,3 +281,55 @@ def ask(body: AskIn, session: SessionDep, rag: RagDep) -> AnswerOut:
         cited=result.cited,
         model_name=result.model_name,
     )
+
+
+class LibraryIn(BaseModel):
+    status: str = Field(
+        pattern="^(to_review|reading|understood|implemented|discarded)$"
+    )
+
+
+class NoteIn(BaseModel):
+    content: str = Field(min_length=1, max_length=5000)
+
+
+def _library_call(call, *args) -> None:
+    try:
+        call(*args)
+    except library.LibraryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _fresh(session: Session, document_id: UUID) -> DocumentOut:
+    session.expire_all()
+    item = queries.get_document(session, document_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return _to_out(item)
+
+
+@router.put("/documents/{document_id}/library", response_model=DocumentOut)
+def save_to_library(
+    document_id: UUID, body: LibraryIn, session: SessionDep
+) -> DocumentOut:
+    _library_call(library.set_status, session, document_id, body.status)
+    return _fresh(session, document_id)
+
+
+@router.delete("/documents/{document_id}/library", response_model=DocumentOut)
+def remove_from_library(document_id: UUID, session: SessionDep) -> DocumentOut:
+    _library_call(library.remove, session, document_id)
+    return _fresh(session, document_id)
+
+
+@router.post("/documents/{document_id}/notes", response_model=DocumentOut)
+def add_note(document_id: UUID, body: NoteIn, session: SessionDep) -> DocumentOut:
+    if not body.content.strip():
+        raise HTTPException(status_code=422, detail="La nota está vacía")
+    _library_call(library.add_note, session, document_id, body.content)
+    return _fresh(session, document_id)
+
+
+@router.delete("/notes/{note_id}", status_code=204)
+def delete_note(note_id: UUID, session: SessionDep) -> None:
+    _library_call(library.delete_note, session, note_id)

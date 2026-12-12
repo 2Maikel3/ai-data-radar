@@ -22,7 +22,9 @@ from database.models.category import Category
 from database.models.document import Document
 from database.models.document_category import DocumentCategory
 from database.models.ingestion_run import IngestionRun
+from database.models.note import Note
 from database.models.source import Source
+from database.models.user_library import UserLibrary
 from intelligence.summarization.digest import ANALYSIS_TYPE
 
 MAX_LIMIT = 100
@@ -52,6 +54,8 @@ class DocumentSummary:
     document: Document
     categories: tuple[Category, ...]
     ai_summary: AIAnalysis | None
+    library: UserLibrary | None = None
+    notes: tuple[Note, ...] = ()
 
 
 def _escape_like(value: str) -> str:
@@ -62,8 +66,14 @@ def _filtered(
     *,
     content_type: str | None,
     category_slug: str | None,
+    library_status: str | None = None,
 ):
     statement = select(Document).where(Document.status == "active")
+    if library_status:
+        in_library = select(UserLibrary.document_id)
+        if library_status != "any":
+            in_library = in_library.where(UserLibrary.status == library_status)
+        statement = statement.where(Document.id.in_(in_library))
     if content_type:
         statement = statement.where(Document.content_type == content_type)
     if category_slug:
@@ -112,8 +122,28 @@ def _attach(session: Session, documents: list[Document]) -> list[DocumentSummary
     for analysis in analyses:  # later rows overwrite earlier: latest wins
         summaries[analysis.document_id] = analysis
 
+    library = {
+        e.document_id: e
+        for e in session.scalars(
+            select(UserLibrary).where(UserLibrary.document_id.in_(ids))
+        )
+    }
+    notes: dict[UUID, list[Note]] = {i: [] for i in ids}
+    for note in session.scalars(
+        select(Note)
+        .where(Note.document_id.in_(ids))
+        .order_by(Note.created_at.desc(), Note.id)
+    ):
+        notes[note.document_id].append(note)
+
     return [
-        DocumentSummary(d, tuple(categories[d.id]), summaries.get(d.id))
+        DocumentSummary(
+            d,
+            tuple(categories[d.id]),
+            summaries.get(d.id),
+            library.get(d.id),
+            tuple(notes[d.id]),
+        )
         for d in documents
     ]
 
@@ -124,6 +154,7 @@ def search_documents(
     content_type: str | None = None,
     category_slug: str | None = None,
     text: str | None = None,
+    library_status: str | None = None,
     limit: int = 30,
     offset: int = 0,
 ) -> tuple[list[DocumentSummary], int]:
@@ -132,7 +163,11 @@ def search_documents(
     if offset < 0:
         raise ValueError("offset cannot be negative")
 
-    base = _filtered(content_type=content_type, category_slug=category_slug)
+    base = _filtered(
+        content_type=content_type,
+        category_slug=category_slug,
+        library_status=library_status,
+    )
     recency = func.coalesce(Document.published_at, Document.discovered_at).desc()
     order_by = [recency, Document.id.desc()]
 
