@@ -286,7 +286,23 @@ job (new or changed documents only). Measurements:
 - FTS5 is SQLite-specific (`database/fts.py`); on Postgres it is replaced by a
   `tsvector` index behind the same query function.
 
+### Personal library, relevance and backups
+
+- Library: `PUT/DELETE /api/documents/{id}/library` (status to_review, reading,
+  understood, implemented, discarded) and notes (`POST /api/documents/{id}/notes`,
+  `DELETE /api/notes/{id}`). Personal data: never touched by ingestion or AI.
+- Relevance (`intelligence/ranking/relevance.py`): a 0-100 score from
+  rules, no AI, following the proposal (novelty 25, impact 25, AI/data 20,
+  applicability 15, evidence 15) plus personal interest learnt from the
+  library. A component with no data is `null` and the weights are renormalised;
+  nothing is invented. It is an ordering aid (`sort=relevance`), not a quality
+  measure; releases tend to rank above preprints because they are fresh,
+  versioned and directly usable.
+- Backups: `jobs.maintenance.backup_database` (SQLite online backup, integrity
+  check, keeps the last 14 automatic copies in `storage/backups/`); it runs
+  first in the daily job.
+
 ### Not built yet
 
-Personal library and notes, relevance scoring, automatic database backups,
-the "Preguntar" box in the panel, entity extraction, trend analysis, and authentication.
+Entity extraction, trend analysis, full-text retrieval of papers, automatic
+restore test, and authentication. Everything above was built local-first.

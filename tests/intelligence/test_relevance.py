@@ -1,0 +1,68 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from intelligence.ranking.relevance import liked_topics, score_document
+
+NOW = datetime(2026, 12, 12, tzinfo=UTC)
+
+
+def score(**overrides):
+    base = {
+        "content_type": "research",
+        "title": "A paper",
+        "published_at": NOW,
+        "topics": ["machine-learning"],
+    }
+    return score_document(now=NOW, **{**base, **overrides})
+
+
+def test_fresher_documents_score_higher():
+    fresh = score(published_at=NOW)
+    old = score(published_at=NOW - timedelta(days=120))
+    assert fresh.score > old.score
+    assert fresh.components["novelty"] == pytest.approx(1.0)
+
+
+def test_unknown_components_are_none_and_not_invented():
+    result = score(published_at=None, topics=[])
+    assert result.components["novelty"] is None
+    assert result.components["ai_data"] is None
+    assert result.components["impact"] is None  # papers have no version bump
+    assert result.components["interest"] is None
+    # Remaining components (applicability, evidence) still produce a score.
+    assert 0 < result.score <= 100
+
+
+def test_release_impact_follows_the_version_bump():
+    def impact(title):
+        return score(content_type="release", title=title).components["impact"]
+
+    assert impact("lib 3.0.0") == 1.0
+    assert impact("lib 3.12.0") == 0.6
+    assert impact("lib 3.12.1") == 0.3
+    assert impact("lib 3.12.0rc1") == 0.2
+    assert impact("lib nightly") is None
+
+
+def test_core_topics_beat_peripheral_ones():
+    core = score(topics=["data-science"]).components["ai_data"]
+    adjacent = score(topics=["robotics"]).components["ai_data"]
+    assert core == 1.0 and adjacent < core
+
+
+def test_interest_comes_from_the_library():
+    liked = liked_topics(
+        [
+            ("understood", ["databases"]),
+            ("discarded", ["robotics"]),
+            ("to_review", ["statistics"]),
+        ]
+    )
+    assert liked == {"databases"}
+    assert score(topics=["databases"], liked=liked).components["interest"] == 1.0
+    assert (
+        score(topics=["databases", "robotics"], liked=liked).components["interest"]
+        == 0.5
+    )
+    assert score(topics=["databases"], liked=set()).components["interest"] is None

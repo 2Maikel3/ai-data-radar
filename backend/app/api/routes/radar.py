@@ -82,6 +82,13 @@ class LibraryOut(UTCModel):
     saved_at: datetime
 
 
+class RelevanceOut(BaseModel):
+    score: int
+    # Each component is 0-1, or null when it cannot be computed for this item.
+    components: dict[str, float | None]
+    method: str = "heuristic"
+
+
 class DocumentOut(UTCModel):
     id: UUID
     title: str
@@ -95,6 +102,7 @@ class DocumentOut(UTCModel):
     ai_summary: AISummaryOut | None
     library: LibraryOut | None = None
     notes: list[NoteOut] = []
+    relevance: RelevanceOut | None = None
 
 
 class DocumentPage(BaseModel):
@@ -125,9 +133,12 @@ class DigestOut(BaseModel):
     markdown: str
 
 
-def _to_out(item: queries.DocumentSummary) -> DocumentOut:
+def _to_out(
+    item: queries.DocumentSummary, liked: set[str] | None = None
+) -> DocumentOut:
     document = item.document
     summary = item.ai_summary
+    relevance = queries.score_summary(item, liked or set())
     return DocumentOut(
         id=document.id,
         title=document.title,
@@ -147,6 +158,7 @@ def _to_out(item: queries.DocumentSummary) -> DocumentOut:
             NoteOut(id=n.id, content=n.content, created_at=n.created_at)
             for n in item.notes
         ],
+        relevance=RelevanceOut(score=relevance.score, components=relevance.components),
         ai_summary=(
             AISummaryOut(
                 text=summary.structured_output.get("summary", ""),
@@ -172,6 +184,7 @@ def list_documents(
         str | None,
         Query(pattern="^(any|to_review|reading|understood|implemented|discarded)$"),
     ] = None,
+    sort: Annotated[str, Query(pattern="^(recent|relevance)$")] = "recent",
     limit: Annotated[int, Query(ge=1, le=queries.MAX_LIMIT)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DocumentPage:
@@ -181,11 +194,16 @@ def list_documents(
         category_slug=category,
         text=q,
         library_status=library,
+        sort=sort,
         limit=limit,
         offset=offset,
     )
+    liked = queries.liked_topic_slugs(session)
     return DocumentPage(
-        items=[_to_out(i) for i in items], total=total, limit=limit, offset=offset
+        items=[_to_out(i, liked) for i in items],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -194,7 +212,7 @@ def get_document(document_id: UUID, session: SessionDep) -> DocumentOut:
     item = queries.get_document(session, document_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    return _to_out(item)
+    return _to_out(item, queries.liked_topic_slugs(session))
 
 
 @router.post("/documents/{document_id}/summary", response_model=DocumentOut)
@@ -210,7 +228,7 @@ def summarize_document(
     except SummaryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     item = queries.get_document(session, document_id)
-    return _to_out(item)
+    return _to_out(item, queries.liked_topic_slugs(session))
 
 
 @router.get("/categories", response_model=list[CategoryCount])
@@ -274,10 +292,11 @@ def ask(body: AskIn, session: SessionDep, rag: RagDep) -> AnswerOut:
         result = rag.ask(session, body.question)
     except SummaryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    liked = queries.liked_topic_slugs(session)
     return AnswerOut(
         answer=result.answer,
         keywords=result.keywords,
-        sources=[_to_out(item) for item in result.sources],
+        sources=[_to_out(item, liked) for item in result.sources],
         cited=result.cited,
         model_name=result.model_name,
     )
@@ -305,7 +324,7 @@ def _fresh(session: Session, document_id: UUID) -> DocumentOut:
     item = queries.get_document(session, document_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    return _to_out(item)
+    return _to_out(item, queries.liked_topic_slugs(session))
 
 
 @router.put("/documents/{document_id}/library", response_model=DocumentOut)

@@ -6,6 +6,7 @@ import { AskPanel } from "@/components/AskPanel";
 import ReactMarkdown from "react-markdown";
 import {
   LIBRARY_LABELS,
+  RELEVANCE_LABELS,
   addNote,
   deleteNote,
   fetchCategories,
@@ -96,6 +97,21 @@ function DocumentCard({
           {TYPE_LABELS[doc.content_type]}
         </span>
         <span className="text-neutral-500">{formatDate(doc.published_at)}</span>
+        {doc.relevance && (
+          <span
+            title={
+              "Relevancia estimada con reglas locales (no es IA ni una medida de calidad):\n" +
+              Object.entries(doc.relevance.components)
+                .map(([key, value]) =>
+                  `${RELEVANCE_LABELS[key] ?? key}: ${value === null ? "sin dato" : Math.round(value * 100)}`,
+                )
+                .join("\n")
+            }
+            className="cursor-help rounded border border-neutral-300 px-1.5 py-0.5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400"
+          >
+            Relevancia {doc.relevance.score}
+          </span>
+        )}
         {doc.content_type === "research" && (
           <span className="text-neutral-500">· preprint sin revisión por pares</span>
         )}
@@ -247,6 +263,7 @@ export default function Dashboard() {
   const [category, setCategory] = useState<string | undefined>();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"recent" | "relevance">("recent");
   const [library, setLibrary] = useState<"any" | LibraryStatus | undefined>();
   const [offset, setOffset] = useState(0);
 
@@ -281,7 +298,7 @@ export default function Dashboard() {
   useEffect(() => {
     const controller = new AbortController();
     fetchDocuments(
-      { contentType, category, q: query, library, limit: PAGE_SIZE, offset },
+      { contentType, category, q: query, library, sort, limit: PAGE_SIZE, offset },
       controller.signal,
     )
       .then((result) => {
@@ -292,7 +309,7 @@ export default function Dashboard() {
         if (!controller.signal.aborted) setError(errorMessage(e));
       });
     return () => controller.abort();
-  }, [contentType, category, query, library, offset]);
+  }, [contentType, category, query, library, sort, offset]);
 
   useEffect(() => {
     if (view !== "digest" || digest !== undefined) return;
@@ -436,6 +453,18 @@ export default function Dashboard() {
                   </button>
                 ))}
               </div>
+              <select
+                aria-label="Ordenar"
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value as typeof sort);
+                  setOffset(0);
+                }}
+                className="rounded-md border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700"
+              >
+                <option value="recent">Más recientes</option>
+                <option value="relevance">Más relevantes</option>
+              </select>
               <select
                 aria-label="Filtrar por biblioteca"
                 value={library ?? ""}

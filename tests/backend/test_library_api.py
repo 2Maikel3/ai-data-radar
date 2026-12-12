@@ -76,3 +76,32 @@ def test_library_filter_lists_only_saved_documents(client, db_session):
 
     assert [d["title"] for d in anything["items"]] == ["saved one"]
     assert reading["total"] == 1 and done["total"] == 0
+
+
+def test_relevance_is_exposed_and_sort_by_relevance_orders_the_list(client, db_session):
+    from datetime import UTC, datetime, timedelta
+
+    repo = DocumentRepository(db_session)
+    now = datetime.now(UTC)
+    old = repo.create(
+        title="old",
+        content_type="research",
+        status="active",
+        abstract="x",
+        published_at=now - timedelta(days=200),
+    )
+    fresh = repo.create(
+        title="fresh",
+        content_type="research",
+        status="active",
+        abstract="x",
+        published_at=now,
+    )
+
+    body = client.get("/api/documents?sort=relevance").json()
+
+    assert [d["title"] for d in body["items"]] == ["fresh", "old"]
+    scores = {d["title"]: d["relevance"]["score"] for d in body["items"]}
+    assert scores["fresh"] > scores["old"]
+    assert body["items"][0]["relevance"]["components"]["novelty"] > 0.9
+    assert old.id != fresh.id

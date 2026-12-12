@@ -47,7 +47,23 @@ export interface RadarDocument {
   ai_summary: AISummary | null;
   library: { status: LibraryStatus; saved_at: string } | null;
   notes: Note[];
+  relevance: Relevance | null;
 }
+
+export interface Relevance {
+  score: number;
+  components: Record<string, number | null>;
+  method: "heuristic";
+}
+
+export const RELEVANCE_LABELS: Record<string, string> = {
+  novelty: "frescura",
+  impact: "impacto (versión)",
+  ai_data: "tema IA/datos",
+  applicability: "aplicabilidad",
+  evidence: "tipo de fuente",
+  interest: "tu interés",
+};
 
 export interface DocumentPage {
   items: RadarDocument[];
@@ -90,6 +106,7 @@ export interface DocumentQuery {
   category?: string;
   q?: string;
   library?: "any" | LibraryStatus;
+  sort?: "recent" | "relevance";
   limit?: number;
   offset?: number;
 }
@@ -100,6 +117,7 @@ export function fetchDocuments(query: DocumentQuery, signal?: AbortSignal) {
   if (query.category) params.set("category", query.category);
   if (query.q?.trim()) params.set("q", query.q.trim());
   if (query.library) params.set("library", query.library);
+  if (query.sort) params.set("sort", query.sort);
   params.set("limit", String(query.limit ?? 20));
   params.set("offset", String(query.offset ?? 0));
   return getJson<DocumentPage>(`/api/documents?${params}`, signal);

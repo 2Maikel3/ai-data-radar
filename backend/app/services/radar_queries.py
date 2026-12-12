@@ -25,9 +25,11 @@ from database.models.ingestion_run import IngestionRun
 from database.models.note import Note
 from database.models.source import Source
 from database.models.user_library import UserLibrary
+from intelligence.ranking.relevance import LIKED_STATUSES, Relevance, score_document
 from intelligence.summarization.digest import ANALYSIS_TYPE
 
 MAX_LIMIT = 100
+RELEVANCE_POOL = 2000  # newest documents considered when sorting by relevance
 TITLE_WEIGHT = 5.0
 ABSTRACT_WEIGHT = 1.0
 MAX_QUERY_TERMS = 12
@@ -155,6 +157,7 @@ def search_documents(
     category_slug: str | None = None,
     text: str | None = None,
     library_status: str | None = None,
+    sort: str = "recent",
     limit: int = 30,
     offset: int = 0,
 ) -> tuple[list[DocumentSummary], int]:
@@ -189,6 +192,14 @@ def search_documents(
             base = _like_filter(base, text)
 
     total = session.scalar(select(func.count()).select_from(base.subquery()))
+    if sort == "relevance" and not (text and text.strip()):
+        candidates = _attach(
+            session,
+            list(session.scalars(base.order_by(*order_by).limit(RELEVANCE_POOL))),
+        )
+        liked = liked_topic_slugs(session)
+        candidates.sort(key=lambda item: score_summary(item, liked).score, reverse=True)
+        return candidates[offset : offset + limit], int(total or 0)
     documents = list(
         session.scalars(base.order_by(*order_by).offset(offset).limit(limit))
     )
@@ -287,3 +298,26 @@ def documents_by_ids(session: Session, ids: list[str]) -> list[DocumentSummary]:
         d.id: d for d in session.scalars(select(Document).where(Document.id.in_(keys)))
     }
     return _attach(session, [found[k] for k in keys if k in found])
+
+
+def liked_topic_slugs(session: Session) -> set[str]:
+    """Topics of documents the user saved as reading, understood or implemented."""
+    rows = session.execute(
+        select(Category.slug)
+        .join(DocumentCategory, DocumentCategory.category_id == Category.id)
+        .join(UserLibrary, UserLibrary.document_id == DocumentCategory.document_id)
+        .where(UserLibrary.status.in_(LIKED_STATUSES))
+        .distinct()
+    )
+    return {slug for (slug,) in rows}
+
+
+def score_summary(item: DocumentSummary, liked: set[str]) -> Relevance:
+    document = item.document
+    return score_document(
+        content_type=document.content_type,
+        title=document.title,
+        published_at=document.published_at,
+        topics=[c.slug for c in item.categories],
+        liked=liked,
+    )
