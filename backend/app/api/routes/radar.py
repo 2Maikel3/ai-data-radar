@@ -9,11 +9,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from backend.app.services import radar_queries as queries
+from backend.app.services.rag import RagService
 from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
 from database.session import get_db
 from intelligence.providers.ollama import SharedOllama
@@ -27,6 +28,7 @@ SessionDep = Annotated[Session, Depends(get_db)]
 
 shared_ollama = SharedOllama(model_name=settings.summary_model)
 _summarizer = OnDemandSummarizer(shared_ollama)
+_rag = RagService(shared_ollama)
 
 
 def get_summarizer() -> OnDemandSummarizer:
@@ -34,6 +36,13 @@ def get_summarizer() -> OnDemandSummarizer:
 
 
 SummarizerDep = Annotated[OnDemandSummarizer, Depends(get_summarizer)]
+
+
+def get_rag() -> RagService:
+    return _rag
+
+
+RagDep = Annotated[RagService, Depends(get_rag)]
 
 
 class UTCModel(BaseModel):
@@ -213,4 +222,34 @@ def latest_digest() -> DigestOut:
     return DigestOut(
         date=date.fromisoformat(latest.stem),
         markdown=latest.read_text(encoding="utf-8"),
+    )
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+
+
+class AnswerOut(BaseModel):
+    answer: str
+    keywords: list[str]
+    sources: list[DocumentOut]  # numbered from 1 in the order given
+    cited: list[int]
+    model_name: str | None
+    # The answer is the model's interpretation of the sources, not a fact.
+    kind: str = "ai_interpretation"
+
+
+@router.post("/ask", response_model=AnswerOut)
+def ask(body: AskIn, session: SessionDep, rag: RagDep) -> AnswerOut:
+    """Answer a question using only the best-matching collected documents."""
+    try:
+        result = rag.ask(session, body.question)
+    except SummaryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return AnswerOut(
+        answer=result.answer,
+        keywords=result.keywords,
+        sources=[_to_out(item) for item in result.sources],
+        cited=result.cited,
+        model_name=result.model_name,
     )

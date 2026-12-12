@@ -212,3 +212,34 @@ def source_statuses(session: Session) -> list[SourceStatus]:
             )
         )
     return result
+
+
+def retrieve_documents(
+    session: Session, terms: list[str], *, limit: int = 6
+) -> list[DocumentSummary]:
+    """Best BM25 matches for any of ``terms`` (OR), used to ground answers.
+
+    Unlike ``search_documents`` (every word must match), a question rarely
+    shares all its words with one document, so here any word may match and
+    BM25 ranks documents by how many rare words they cover.
+    """
+    clean = [t for term in terms for t in _TERM_RE.findall(term)][:MAX_QUERY_TERMS]
+    if not clean or not fts_available(session.connection()):
+        return []
+    query = " OR ".join(f'"{t}"*' for t in dict.fromkeys(clean))
+    fts_table = literal_column(FTS_TABLE)
+    score = func.bm25(fts_table, 0, TITLE_WEIGHT, ABSTRACT_WEIGHT)
+    matches = (
+        select(_fts.c.doc_id, score.label("score"))
+        .where(fts_table.op("MATCH")(query))
+        .subquery()
+    )
+    documents = list(
+        session.scalars(
+            select(Document)
+            .join(matches, matches.c.doc_id == Document.id)
+            .order_by(matches.c.score.asc(), Document.id.desc())
+            .limit(limit)
+        )
+    )
+    return _attach(session, documents)
