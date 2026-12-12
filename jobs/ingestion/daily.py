@@ -189,9 +189,9 @@ def cloud_sync_task() -> IngestionTask:
             return TaskOutcome(
                 "cloud_sync", "completed", "skipped: SUPABASE_DB_URL not set"
             )
-        from jobs.sync.supabase_sync import cloud_engine, sync
+        from jobs.sync.supabase_sync import cloud_engine, sync_all
 
-        stats = sync(session, cloud_engine(settings.supabase_db_url))
+        stats = sync_all(session, cloud_engine(settings.supabase_db_url))
         return TaskOutcome("cloud_sync", "completed", f"rows_sent={stats.total}")
 
     return run

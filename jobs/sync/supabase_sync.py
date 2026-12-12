@@ -12,7 +12,8 @@ never in chat or git). Rows are copied table by table in dependency order:
 * embeddings go to pgvector ``vector(1024)`` and are re-sent only when the
   text hash changed.
 
-Nothing is ever deleted in the cloud copy, and the local database is only read.
+Nothing is ever deleted in the mirrored tables (the derived alert matches are
+replaced whole, see ``cloud_extras``), and the local database is only read.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import argparse
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import Engine, Table, create_engine, insert, select, text
 from sqlalchemy.dialects import postgresql, sqlite
@@ -195,6 +197,22 @@ def sync(source: Session, dest: Engine) -> SyncStats:
     return SyncStats(inserted)
 
 
+def sync_all(source: Session, dest: Engine) -> SyncStats:
+    """Mirror the tables, then the cloud-only digests and alert matches."""
+    from intelligence.alerts.matcher import AlertsConfigError, load_alerts
+    from jobs.sync.cloud_extras import sync_extras
+
+    stats = sync(source, dest)
+    try:
+        alerts = load_alerts()
+    except AlertsConfigError as exc:
+        logger.warning("alerts.toml ignored: %s", exc)
+        alerts = []
+    digest_dir = Path(settings.storage_dir) / "digests"
+    extras = sync_extras(source, dest, digest_dir, alerts)
+    return SyncStats({**stats.inserted, **extras})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args(argv)
@@ -206,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
 
     dest = cloud_engine(settings.supabase_db_url)
     with SessionLocal() as session:
-        stats = sync(session, dest)
+        stats = sync_all(session, dest)
     print(f"sent={stats.total}")
     return 0
 
