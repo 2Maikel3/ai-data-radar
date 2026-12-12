@@ -54,4 +54,7 @@ Implemented (local, SQLite):
 - Rule-based classification into the internal taxonomy (no AI).
 - Daily entry point: `python -m jobs.ingestion.daily`. To schedule it with launchd: `scripts/launchd/install_daily_ingestion.sh [HOUR] [MINUTE]`.
 
-Not implemented yet: AI enrichment and digests, frontend, search, backups.
+- Daily digest (`storage/digests/`) summarized by a local Ollama model (`qwen3:8b`), started on demand and stopped afterwards. Works without AI.
+- Read-only API (`/api/documents`, `/api/categories`, `/api/stats`, `/api/digest/latest`) and a local web panel (Next.js, `web/`). Start both with `scripts/run_radar.sh` and open http://localhost:3000.
+
+Not implemented yet: full-text search (FTS5), personal library and notes, relevance ranking, backups.

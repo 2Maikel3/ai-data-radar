@@ -1,0 +1,98 @@
+export type ContentType = "research" | "release" | "model";
+
+export interface Category {
+  slug: string;
+  name: string;
+}
+
+export interface AISummary {
+  text: string;
+  provider: string;
+  model_name: string;
+  created_at: string;
+  kind: "ai_interpretation";
+}
+
+export interface RadarDocument {
+  id: string;
+  title: string;
+  content_type: ContentType;
+  abstract: string | null;
+  url: string | null;
+  published_at: string | null;
+  discovered_at: string;
+  categories: Category[];
+  ai_summary: AISummary | null;
+}
+
+export interface DocumentPage {
+  items: RadarDocument[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CategoryCount extends Category {
+  count: number;
+}
+
+export interface SourceStatus {
+  name: string;
+  last_success_at: string | null;
+  last_run_status: string | null;
+  last_run_finished_at: string | null;
+}
+
+export interface Stats {
+  documents_by_type: Partial<Record<ContentType, number>>;
+  sources: SourceStatus[];
+}
+
+export interface Digest {
+  date: string;
+  markdown: string;
+}
+
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, { signal, cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText}`);
+  }
+  return (await response.json()) as T;
+}
+
+export interface DocumentQuery {
+  contentType?: ContentType;
+  category?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function fetchDocuments(query: DocumentQuery, signal?: AbortSignal) {
+  const params = new URLSearchParams();
+  if (query.contentType) params.set("content_type", query.contentType);
+  if (query.category) params.set("category", query.category);
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  params.set("limit", String(query.limit ?? 20));
+  params.set("offset", String(query.offset ?? 0));
+  return getJson<DocumentPage>(`/api/documents?${params}`, signal);
+}
+
+export const fetchCategories = (signal?: AbortSignal) =>
+  getJson<CategoryCount[]>("/api/categories", signal);
+
+export const fetchStats = (signal?: AbortSignal) =>
+  getJson<Stats>("/api/stats", signal);
+
+export async function fetchLatestDigest(
+  signal?: AbortSignal,
+): Promise<Digest | null> {
+  const response = await fetch("/api/digest/latest", {
+    signal,
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+  return (await response.json()) as Digest;
+}

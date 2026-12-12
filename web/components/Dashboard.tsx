@@ -1,0 +1,334 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import {
+  fetchCategories,
+  fetchDocuments,
+  fetchLatestDigest,
+  fetchStats,
+  type CategoryCount,
+  type ContentType,
+  type Digest,
+  type DocumentPage,
+  type RadarDocument,
+  type Stats,
+} from "@/lib/api";
+
+const PAGE_SIZE = 20;
+
+const TYPE_LABELS: Record<ContentType, string> = {
+  research: "Investigación",
+  release: "Releases",
+  model: "Modelos",
+};
+
+const TYPE_BADGE: Record<ContentType, string> = {
+  research: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
+  release: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  model: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
+};
+
+type View = "feed" | "digest";
+
+function formatDate(value: string | null): string {
+  if (!value) return "fecha desconocida";
+  return new Date(value).toLocaleDateString("es-ES", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "error desconocido";
+}
+
+function DocumentCard({ doc }: { doc: RadarDocument }) {
+  return (
+    <article className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+        <span className={`rounded px-2 py-0.5 font-medium ${TYPE_BADGE[doc.content_type]}`}>
+          {TYPE_LABELS[doc.content_type]}
+        </span>
+        <span className="text-neutral-500">{formatDate(doc.published_at)}</span>
+        {doc.content_type === "research" && (
+          <span className="text-neutral-500">· preprint sin revisión por pares</span>
+        )}
+      </div>
+      <h3 className="font-semibold leading-snug">
+        {doc.url ? (
+          <a href={doc.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+            {doc.title}
+          </a>
+        ) : (
+          doc.title
+        )}
+      </h3>
+      {doc.ai_summary ? (
+        <p className="mt-2 text-sm">
+          <span className="font-medium">Resumen (IA, {doc.ai_summary.model_name}): </span>
+          {doc.ai_summary.text}
+        </p>
+      ) : doc.abstract ? (
+        <p className="mt-2 line-clamp-3 text-sm text-neutral-600 dark:text-neutral-400">
+          {doc.abstract}
+        </p>
+      ) : null}
+      {doc.categories.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {doc.categories.map((c) => (
+            <span
+              key={c.slug}
+              className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+            >
+              {c.name}
+            </span>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export default function Dashboard() {
+  const [view, setView] = useState<View>("feed");
+  const [contentType, setContentType] = useState<ContentType | undefined>();
+  const [category, setCategory] = useState<string | undefined>();
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [categories, setCategories] = useState<CategoryCount[]>([]);
+  const [page, setPage] = useState<DocumentPage | null>(null);
+  const [digest, setDigest] = useState<Digest | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+
+  // Debounce the search box so we do not query on every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(search);
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([fetchStats(controller.signal), fetchCategories(controller.signal)])
+      .then(([s, c]) => {
+        setStats(s);
+        setCategories(c);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(errorMessage(e));
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDocuments(
+      { contentType, category, q: query, limit: PAGE_SIZE, offset },
+      controller.signal,
+    )
+      .then((result) => {
+        setPage(result);
+        setError(null);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(errorMessage(e));
+      });
+    return () => controller.abort();
+  }, [contentType, category, query, offset]);
+
+  useEffect(() => {
+    if (view !== "digest" || digest !== undefined) return;
+    const controller = new AbortController();
+    fetchLatestDigest(controller.signal)
+      .then(setDigest)
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(errorMessage(e));
+      });
+    return () => controller.abort();
+  }, [view, digest]);
+
+  const total = page?.total ?? 0;
+  const byType = stats?.documents_by_type ?? {};
+  const lastSuccess = stats?.sources
+    .map((s) => s.last_success_at)
+    .filter((v): v is string => Boolean(v))
+    .sort()
+    .at(-1);
+
+  function selectType(next: ContentType | undefined) {
+    setContentType(next);
+    setOffset(0);
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-4 py-6">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">AI &amp; Data Radar</h1>
+          <p className="text-sm text-neutral-500">
+            {lastSuccess
+              ? `Última actualización: ${new Date(lastSuccess).toLocaleString("es-ES")}`
+              : "Sin datos todavía"}
+          </p>
+        </div>
+        <nav className="flex gap-1 rounded-lg bg-neutral-100 p-1 text-sm dark:bg-neutral-900">
+          {(["feed", "digest"] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              className={`rounded-md px-3 py-1.5 ${
+                view === v ? "bg-white font-medium shadow-sm dark:bg-neutral-800" : "text-neutral-500"
+              }`}
+            >
+              {v === "feed" ? "Radar" : "Digest de hoy"}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      {error && (
+        <div role="alert" className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+          No se pudo cargar: {error}. ¿Está arrancado el backend (
+          <code>uvicorn backend.app.main:app</code>)?
+        </div>
+      )}
+
+      {view === "digest" ? (
+        <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+          {digest === undefined ? (
+            <p className="text-neutral-500">Cargando…</p>
+          ) : digest === null ? (
+            <p className="text-neutral-500">Todavía no se ha generado ningún digest.</p>
+          ) : (
+            <div className="max-w-none space-y-3 [&_a]:underline [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-6 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:font-semibold">
+              <ReactMarkdown
+                components={{
+                  a: ({ href, children }) => (
+                    <a href={href} target="_blank" rel="noopener noreferrer">
+                      {children}
+                    </a>
+                  ),
+                }}
+              >
+                {digest.markdown}
+              </ReactMarkdown>
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="grid gap-6 md:grid-cols-[220px_1fr]">
+          <aside className="space-y-4">
+            <div>
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Temas
+              </h2>
+              <ul className="space-y-0.5 text-sm">
+                <li>
+                  <button
+                    onClick={() => {
+                      setCategory(undefined);
+                      setOffset(0);
+                    }}
+                    className={`w-full rounded px-2 py-1 text-left ${!category ? "bg-neutral-100 font-medium dark:bg-neutral-800" : ""}`}
+                  >
+                    Todos
+                  </button>
+                </li>
+                {categories
+                  .filter((c) => c.count > 0)
+                  .map((c) => (
+                    <li key={c.slug}>
+                      <button
+                        onClick={() => {
+                          setCategory(c.slug);
+                          setOffset(0);
+                        }}
+                        className={`flex w-full justify-between rounded px-2 py-1 text-left ${category === c.slug ? "bg-neutral-100 font-medium dark:bg-neutral-800" : ""}`}
+                      >
+                        <span>{c.name}</span>
+                        <span className="text-neutral-500">{c.count}</span>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          </aside>
+
+          <section>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <div className="flex gap-1 text-sm">
+                <button
+                  onClick={() => selectType(undefined)}
+                  className={`rounded-full border px-3 py-1 ${!contentType ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-black" : "border-neutral-300 dark:border-neutral-700"}`}
+                >
+                  Todo
+                </button>
+                {(Object.keys(TYPE_LABELS) as ContentType[]).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => selectType(t)}
+                    className={`rounded-full border px-3 py-1 ${contentType === t ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-black" : "border-neutral-300 dark:border-neutral-700"}`}
+                  >
+                    {TYPE_LABELS[t]}
+                    {byType[t] !== undefined && (
+                      <span className="ml-1 opacity-60">{byType[t]}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar en títulos y resúmenes…"
+                aria-label="Buscar"
+                className="min-w-48 flex-1 rounded-md border border-neutral-300 bg-transparent px-3 py-1.5 text-sm dark:border-neutral-700"
+              />
+            </div>
+
+            {page === null ? (
+              <p className="text-neutral-500">Cargando…</p>
+            ) : page.items.length === 0 ? (
+              <p className="text-neutral-500">No hay resultados con estos filtros.</p>
+            ) : (
+              <div className="space-y-3">
+                {page.items.map((doc) => (
+                  <DocumentCard key={doc.id} doc={doc} />
+                ))}
+              </div>
+            )}
+
+            {total > PAGE_SIZE && (
+              <div className="mt-4 flex items-center justify-between text-sm">
+                <button
+                  disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                  className="rounded border border-neutral-300 px-3 py-1 disabled:opacity-40 dark:border-neutral-700"
+                >
+                  ← Anterior
+                </button>
+                <span className="text-neutral-500">
+                  {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} de {total}
+                </span>
+                <button
+                  disabled={offset + PAGE_SIZE >= total}
+                  onClick={() => setOffset(offset + PAGE_SIZE)}
+                  className="rounded border border-neutral-300 px-3 py-1 disabled:opacity-40 dark:border-neutral-700"
+                >
+                  Siguiente →
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
