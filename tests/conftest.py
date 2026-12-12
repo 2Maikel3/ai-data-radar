@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from database.base import Base
+from database.fts import create_fts
 
 
 @pytest.fixture
@@ -21,6 +22,8 @@ def db_session():
         cursor.close()
 
     Base.metadata.create_all(engine)
+    with engine.begin() as setup_connection:
+        create_fts(setup_connection)
 
     connection = engine.connect()
     transaction = connection.begin()

@@ -15,6 +15,12 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def include_object(obj, name, type_, reflected, compare_to):
+    """Ignore the FTS5 virtual table and its shadow tables (see database/fts.py)."""
+    is_fts_table = bool(name) and name.startswith("documents_fts")
+    return not (type_ == "table" and reflected and is_fts_table)
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=settings.database_url,
@@ -22,6 +28,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=include_object,
         render_as_batch=settings.database_url.startswith("sqlite"),
     )
 
@@ -35,6 +42,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            include_object=include_object,
             render_as_batch=connection.dialect.name == "sqlite",
         )
 

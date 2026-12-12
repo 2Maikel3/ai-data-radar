@@ -20,7 +20,8 @@ def test_database_schema_is_created(db_session: Session):
             "SELECT COUNT(*) "
             "FROM sqlite_master "
             "WHERE type = 'table' "
-            "AND name != 'sqlite_sequence'"
+            "AND name != 'sqlite_sequence' "
+            "AND name NOT LIKE 'documents_fts%'"
         )
     ).scalar_one()
 

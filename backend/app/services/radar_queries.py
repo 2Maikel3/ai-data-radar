@@ -1,17 +1,22 @@
 """Read-only queries behind the radar API.
 
-Plain LIKE search for now; SQLite FTS5 is planned (see docs/ARCHITECTURE.md).
+Text search uses the SQLite FTS5 index (``database/fts.py``) ranked by BM25
+with the title weighted above the abstract. Where the index does not exist
+(tests on other engines, a future Postgres), it falls back to a literal
+substring match without ranking.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import column, func, literal_column, select, table
 from sqlalchemy.orm import Session
 
+from database.fts import FTS_TABLE, fts_available
 from database.models.ai_analysis import AIAnalysis
 from database.models.category import Category
 from database.models.document import Document
@@ -21,6 +26,25 @@ from database.models.source import Source
 from intelligence.summarization.digest import ANALYSIS_TYPE
 
 MAX_LIMIT = 100
+TITLE_WEIGHT = 5.0
+ABSTRACT_WEIGHT = 1.0
+MAX_QUERY_TERMS = 12
+
+_TERM_RE = re.compile(r"\w+", re.UNICODE)
+
+_fts = table(FTS_TABLE, column("doc_id"), column("title"), column("abstract"))
+
+
+def build_fts_query(text: str) -> str | None:
+    """Turn free text into a safe FTS5 query: every word must match (as a prefix).
+
+    User input is never passed to FTS5 raw: each term is a quoted string, so
+    operators like ``OR``, ``NEAR`` or ``-`` are treated as plain words.
+    """
+    terms = _TERM_RE.findall(text)[:MAX_QUERY_TERMS]
+    if not terms:
+        return None
+    return " AND ".join(f'"{term}"*' for term in terms)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +62,6 @@ def _filtered(
     *,
     content_type: str | None,
     category_slug: str | None,
-    text: str | None,
 ):
     statement = select(Document).where(Document.status == "active")
     if content_type:
@@ -51,13 +74,15 @@ def _filtered(
                 .where(Category.slug == category_slug)
             )
         )
-    if text and text.strip():
-        pattern = f"%{_escape_like(text.strip())}%"
-        statement = statement.where(
-            Document.title.ilike(pattern, escape="\\")
-            | Document.abstract.ilike(pattern, escape="\\")
-        )
     return statement
+
+
+def _like_filter(statement, text: str):
+    pattern = f"%{_escape_like(text.strip())}%"
+    return statement.where(
+        Document.title.ilike(pattern, escape="\\")
+        | Document.abstract.ilike(pattern, escape="\\")
+    )
 
 
 def _attach(session: Session, documents: list[Document]) -> list[DocumentSummary]:
@@ -107,17 +132,30 @@ def search_documents(
     if offset < 0:
         raise ValueError("offset cannot be negative")
 
-    base = _filtered(content_type=content_type, category_slug=category_slug, text=text)
+    base = _filtered(content_type=content_type, category_slug=category_slug)
+    recency = func.coalesce(Document.published_at, Document.discovered_at).desc()
+    order_by = [recency, Document.id.desc()]
+
+    if text and text.strip():
+        if fts_available(session.connection()):
+            query = build_fts_query(text)
+            if query is None:  # only punctuation: nothing can match
+                return [], 0
+            fts_table = literal_column(FTS_TABLE)
+            score = func.bm25(fts_table, 0, TITLE_WEIGHT, ABSTRACT_WEIGHT)
+            matches = (
+                select(_fts.c.doc_id, score.label("score"))
+                .where(fts_table.op("MATCH")(query))
+                .subquery()
+            )
+            base = base.join(matches, matches.c.doc_id == Document.id)
+            order_by = [matches.c.score.asc(), *order_by]
+        else:
+            base = _like_filter(base, text)
+
     total = session.scalar(select(func.count()).select_from(base.subquery()))
     documents = list(
-        session.scalars(
-            base.order_by(
-                func.coalesce(Document.published_at, Document.discovered_at).desc(),
-                Document.id.desc(),
-            )
-            .offset(offset)
-            .limit(limit)
-        )
+        session.scalars(base.order_by(*order_by).offset(offset).limit(limit))
     )
     return _attach(session, documents), int(total or 0)
 
