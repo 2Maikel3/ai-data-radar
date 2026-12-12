@@ -50,7 +50,7 @@ SYSTEM_PROMPT = (
     "Responde solo con un objeto JSON con la clave 'summary'."
 )
 
-MAX_INPUT_CHARS = 2500
+MAX_INPUT_CHARS = 2500  # also applied by the on-demand summarizer
 MAX_SUMMARY_CHARS = 600
 EXCERPT_CHARS = 280
 
@@ -173,6 +173,47 @@ def _clean_summary(result: LLMResult) -> str:
     return summary[:MAX_SUMMARY_CHARS]
 
 
+def summarize_item(provider: LLMProvider, item: DigestItem) -> LLMResult:
+    """Ask the model for a summary of ``item`` and return the cleaned result.
+
+    ``result.data["summary"]`` is normalized. Raises ``LLMProviderError`` when
+    the model output is unusable.
+    """
+    result = provider.generate_json(
+        system=SYSTEM_PROMPT,
+        prompt=_build_prompt(item),
+        schema=SUMMARY_SCHEMA,
+    )
+    return LLMResult(
+        data={"summary": _clean_summary(result)},
+        provider=result.provider,
+        model_name=result.model_name,
+        usage=result.usage,
+    )
+
+
+def store_summary(session: Session, document_id: UUID, result: LLMResult) -> AIAnalysis:
+    """Persist a summary and its usage. The caller owns the transaction."""
+    analysis = AIAnalysisRepository(session).create(
+        document_id=document_id,
+        analysis_type=ANALYSIS_TYPE,
+        provider=result.provider,
+        model_name=result.model_name,
+        prompt_version=PROMPT_VERSION,
+        schema_version=SCHEMA_VERSION,
+        structured_output={"summary": result.data["summary"]},
+    )
+    AIUsageRepository(session).create(
+        analysis_id=analysis.id,
+        provider=result.provider,
+        model_name=result.model_name,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
+        estimated_cost=result.usage.estimated_cost,
+    )
+    return analysis
+
+
 def build_digest(
     session: Session,
     provider: LLMProvider | None,
@@ -213,12 +254,8 @@ def build_digest(
         if item.text is None:
             continue  # nothing to summarize: never invent content
         try:
-            result = provider.generate_json(
-                system=SYSTEM_PROMPT,
-                prompt=_build_prompt(item),
-                schema=SUMMARY_SCHEMA,
-            )
-            item.summary = _clean_summary(result)
+            result = summarize_item(provider, item)
+            item.summary = result.data["summary"]
         except LLMProviderError as exc:
             logger.warning("Summary failed for %s: %s", item.title, exc)
             digest.ai_failures += 1
@@ -227,26 +264,8 @@ def build_digest(
         results.append((item, result))
 
     with session.begin():
-        analyses = AIAnalysisRepository(session)
-        usages = AIUsageRepository(session)
         for item, result in results:
-            analysis = analyses.create(
-                document_id=item.document_id,
-                analysis_type=ANALYSIS_TYPE,
-                provider=result.provider,
-                model_name=result.model_name,
-                prompt_version=PROMPT_VERSION,
-                schema_version=SCHEMA_VERSION,
-                structured_output={"summary": item.summary},
-            )
-            usages.create(
-                analysis_id=analysis.id,
-                provider=result.provider,
-                model_name=result.model_name,
-                input_tokens=result.usage.input_tokens,
-                output_tokens=result.usage.output_tokens,
-                estimated_cost=result.usage.estimated_cost,
-            )
+            store_summary(session, item.document_id, result)
     return digest
 
 

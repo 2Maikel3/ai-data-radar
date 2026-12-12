@@ -292,3 +292,47 @@ def test_ollama_server_starts_and_stops_its_own_process(monkeypatch):
     assert server.start() is True
     server.stop()
     assert process.terminated is True
+
+
+def test_shared_ollama_serializes_and_stops_after_idle(monkeypatch):
+    from intelligence.providers import ollama as module
+
+    events = []
+
+    class FakeServer:
+        def start(self):
+            events.append("start")
+            return True
+
+        def stop(self):
+            events.append("stop")
+
+    monkeypatch.setattr(module.OllamaProvider, "is_available", lambda self: True)
+    shared = module.SharedOllama(idle_seconds=0.05, server=FakeServer())
+
+    with shared.provider() as provider:
+        assert provider.model_name == module.DEFAULT_MODEL
+        assert events == ["start"]
+
+    import time
+
+    time.sleep(0.3)
+    assert events == ["start", "stop"]
+
+
+def test_shared_ollama_reports_missing_model(monkeypatch):
+    from intelligence.providers import ollama as module
+
+    class FakeServer:
+        def start(self):
+            return True
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(module.OllamaProvider, "is_available", lambda self: False)
+    shared = module.SharedOllama(idle_seconds=60, server=FakeServer())
+
+    with pytest.raises(LLMProviderError, match="no está instalado"), shared.provider():
+        pass
+    shared.shutdown()

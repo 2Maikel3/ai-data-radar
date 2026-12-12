@@ -7,6 +7,7 @@ import {
   fetchDocuments,
   fetchLatestDigest,
   fetchStats,
+  summarizeDocument,
   type CategoryCount,
   type ContentType,
   type Digest,
@@ -44,7 +45,28 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "error desconocido";
 }
 
-function DocumentCard({ doc }: { doc: RadarDocument }) {
+function DocumentCard({
+  doc,
+  onUpdated,
+}: {
+  doc: RadarDocument;
+  onUpdated: (doc: RadarDocument) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  async function summarize(force: boolean) {
+    setBusy(true);
+    setSummaryError(null);
+    try {
+      onUpdated(await summarizeDocument(doc.id, force));
+    } catch (e) {
+      setSummaryError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <article className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
@@ -75,6 +97,28 @@ function DocumentCard({ doc }: { doc: RadarDocument }) {
           {doc.abstract}
         </p>
       ) : null}
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        {doc.has_text ? (
+          <button
+            onClick={() => summarize(Boolean(doc.ai_summary))}
+            disabled={busy}
+            className="rounded border border-neutral-300 px-2.5 py-1 hover:bg-neutral-100 disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {busy
+              ? "Resumiendo con IA… (unos segundos)"
+              : doc.ai_summary
+                ? "Volver a resumir"
+                : "Resumir con IA"}
+          </button>
+        ) : (
+          <span className="text-neutral-500">Sin texto que resumir</span>
+        )}
+        {summaryError && (
+          <span role="alert" className="text-red-700 dark:text-red-300">
+            {summaryError}
+          </span>
+        )}
+      </div>
       {doc.categories.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {doc.categories.map((c) => (
@@ -300,7 +344,22 @@ export default function Dashboard() {
             ) : (
               <div className="space-y-3">
                 {page.items.map((doc) => (
-                  <DocumentCard key={doc.id} doc={doc} />
+                  <DocumentCard
+                    key={doc.id}
+                    doc={doc}
+                    onUpdated={(updated) =>
+                      setPage((current) =>
+                        current
+                          ? {
+                              ...current,
+                              items: current.items.map((d) =>
+                                d.id === updated.id ? updated : d,
+                              ),
+                            }
+                          : current,
+                      )
+                    }
+                  />
                 ))}
               </div>
             )}

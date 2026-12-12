@@ -18,6 +18,7 @@ export interface RadarDocument {
   title: string;
   content_type: ContentType;
   abstract: string | null;
+  has_text: boolean;
   url: string | null;
   published_at: string | null;
   discovered_at: string;
@@ -95,4 +96,25 @@ export async function fetchLatestDigest(
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return (await response.json()) as Digest;
+}
+
+export async function summarizeDocument(
+  id: string,
+  force = false,
+): Promise<RadarDocument> {
+  const response = await fetch(
+    `/api/documents/${id}/summary${force ? "?force=true" : ""}`,
+    { method: "POST", cache: "no-store" },
+  );
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // keep the status text
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as RadarDocument;
 }

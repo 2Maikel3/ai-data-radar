@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Any, Self
 
@@ -165,3 +168,72 @@ class OllamaServer:
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         self.stop()
+
+
+class SharedOllama:
+    """One Ollama server shared by a long-running process (the API).
+
+    Starts the server on first use, serializes generations (one local model,
+    one request at a time) and stops a server it started after
+    ``idle_seconds`` without use, so Ollama only consumes resources while the
+    app is actually summarizing.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_name: str = DEFAULT_MODEL,
+        idle_seconds: float = 120.0,
+        server: OllamaServer | None = None,
+    ) -> None:
+        self.model_name = model_name
+        self.idle_seconds = idle_seconds
+        self._server = server or OllamaServer()
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+
+    @contextmanager
+    def provider(self) -> Iterator[OllamaProvider]:
+        """Yield a ready provider or raise ``LLMProviderError``."""
+        with self._lock:
+            self._cancel_timer()
+            try:
+                if not self._server.start():
+                    raise LLMProviderError(
+                        "No se pudo arrancar Ollama. ¿Está instalado (brew install ollama)?"
+                    )
+                provider = OllamaProvider(model_name=self.model_name)
+                try:
+                    if not provider.is_available():
+                        raise LLMProviderError(
+                            f"El modelo {self.model_name} no está instalado "
+                            f"(ollama pull {self.model_name})."
+                        )
+                    yield provider
+                finally:
+                    provider.close()
+            finally:
+                self._schedule_stop()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._cancel_timer()
+            self._server.stop()
+
+    def _cancel_timer(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _schedule_stop(self) -> None:
+        self._timer = threading.Timer(self.idle_seconds, self._stop_if_idle)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _stop_if_idle(self) -> None:
+        if self._lock.acquire(blocking=False):
+            try:
+                self._timer = None
+                self._server.stop()
+            finally:
+                self._lock.release()

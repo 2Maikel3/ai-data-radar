@@ -13,7 +13,9 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from backend.app.services import radar_queries as queries
+from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
 from database.session import get_db
+from intelligence.providers.ollama import SharedOllama
 
 router = APIRouter(prefix="/api", tags=["Radar"])
 
@@ -21,6 +23,16 @@ DIGEST_DIR = Path("storage/digests")
 _DIGEST_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.md")
 
 SessionDep = Annotated[Session, Depends(get_db)]
+
+shared_ollama = SharedOllama()
+_summarizer = OnDemandSummarizer(shared_ollama)
+
+
+def get_summarizer() -> OnDemandSummarizer:
+    return _summarizer
+
+
+SummarizerDep = Annotated[OnDemandSummarizer, Depends(get_summarizer)]
 
 
 class UTCModel(BaseModel):
@@ -53,6 +65,7 @@ class DocumentOut(UTCModel):
     title: str
     content_type: str
     abstract: str | None
+    has_text: bool
     url: str | None
     published_at: datetime | None
     discovered_at: datetime
@@ -96,6 +109,7 @@ def _to_out(item: queries.DocumentSummary) -> DocumentOut:
         title=document.title,
         content_type=document.content_type,
         abstract=document.abstract,
+        has_text=bool((document.abstract or "").strip()),
         url=document.canonical_url,
         published_at=document.published_at,
         discovered_at=document.discovered_at,
@@ -142,6 +156,22 @@ def get_document(document_id: UUID, session: SessionDep) -> DocumentOut:
     item = queries.get_document(session, document_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Document not found")
+    return _to_out(item)
+
+
+@router.post("/documents/{document_id}/summary", response_model=DocumentOut)
+def summarize_document(
+    document_id: UUID,
+    session: SessionDep,
+    summarizer: SummarizerDep,
+    force: bool = False,
+) -> DocumentOut:
+    """Generate (or return the existing) AI summary; ``force`` makes a new one."""
+    try:
+        summarizer.summarize(session, document_id, force=force)
+    except SummaryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    item = queries.get_document(session, document_id)
     return _to_out(item)
 
 
