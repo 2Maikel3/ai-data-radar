@@ -21,6 +21,7 @@ from backend.app.services.trends import entity_trends
 from database.session import get_db
 from intelligence.alerts.matcher import AlertsConfigError, document_authors, load_alerts
 from intelligence.providers.ollama import SharedOllama
+from jobs.status import read_status
 
 router = APIRouter(prefix="/api", tags=["Radar"])
 
@@ -305,6 +306,24 @@ def alerts(
             )
         )
     return result
+
+
+class JobStatusOut(BaseModel):
+    last_run_at: datetime | None
+    stale: bool
+    failed: list[str]
+    tasks: list[dict[str, str]]
+
+
+@router.get("/status", response_model=JobStatusOut)
+def job_status() -> JobStatusOut:
+    status = read_status(Path(settings.storage_dir))
+    return JobStatusOut(
+        last_run_at=status.finished_at,
+        stale=status.is_stale(),
+        failed=status.failed,
+        tasks=status.tasks,
+    )
 
 
 @router.get("/categories", response_model=list[CategoryCount])

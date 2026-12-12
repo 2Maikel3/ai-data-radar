@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # Local folder for backups, digests and job locks (never committed).
     storage_dir: str = "storage"
 
+    # Optional GitHub token (read-only, no scopes): raises the API limit from 60 to 5000/hour.
+    github_token: str | None = None
+
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(

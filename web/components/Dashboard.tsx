@@ -13,11 +13,13 @@ import {
   LIBRARY_LABELS,
   fetchCategories,
   fetchDocuments,
+  fetchJobStatus,
   fetchLatestDigest,
   fetchStats,
   type CategoryCount,
   type ContentType,
   type Digest,
+  type JobStatus,
   type DocumentPage,
   type LibraryStatus,
   type Stats,
@@ -148,6 +150,7 @@ export default function Dashboard() {
   const [digest, setDigest] = useState<Digest | null | undefined>(undefined);
   const [digestKind, setDigestKind] = useState<"daily" | "weekly">("daily");
   const [error, setError] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
 
   // Debounce the search box so we do not query on every keystroke.
   useEffect(() => {
@@ -157,6 +160,10 @@ export default function Dashboard() {
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => {
+    fetchJobStatus().then(setJobStatus).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -266,6 +273,19 @@ export default function Dashboard() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {jobStatus && (jobStatus.stale || jobStatus.failed.length > 0) && (
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+          >
+            {jobStatus.failed.length > 0
+              ? `La última actualización diaria falló en: ${jobStatus.failed.join(", ")}.`
+              : jobStatus.last_run_at
+                ? `La actualización diaria no se ejecuta desde ${relativeTime(jobStatus.last_run_at)}. Los datos pueden estar desfasados.`
+                : "Todavía no consta ninguna actualización diaria."}
+          </div>
+        )}
+
         {error && (
           <div className="mb-4">
             <ErrorBanner>

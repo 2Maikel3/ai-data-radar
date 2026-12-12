@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from backend.app.services.library_summaries import summarize_library
+from ingestion.connectors.github_releases import GithubReleasesClient
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 from ingestion.pipeline.feeds_service import (
     ArticleIngestionService,
@@ -42,6 +43,7 @@ from intelligence.entities.tagger import (
 )
 from intelligence.summarization.weekly import build_weekly_markdown
 from jobs.reports.weekly_digest import WEEKLY_DIR, due_week
+from jobs.status import notify, write_status
 
 logger = logging.getLogger("jobs.ingestion.daily")
 
@@ -97,7 +99,12 @@ def arxiv_task(max_results: int) -> IngestionTask:
 def github_releases_task(watchlist_path: Path) -> IngestionTask:
     def run(session: Session) -> TaskOutcome:
         repos = load_watchlist(watchlist_path).github
-        result = GithubReleasesIngestionService(session).run(repos)
+        result = GithubReleasesIngestionService(
+            session,
+            client_factory=lambda: GithubReleasesClient(
+                token=settings.github_token or None
+            ),
+        ).run(repos)
         summary = (
             f"repos={len(repos)} discovered={result.items_discovered} "
             f"created={result.items_created} updated={result.items_updated} "
@@ -353,6 +360,13 @@ def main(argv: list[str] | None = None) -> int:
             logger.warning("Another daily ingestion is running; exiting")
             return 0
         outcomes = run_tasks(tasks, SessionLocal)
+        write_status(Path(settings.storage_dir), outcomes)
+        failed = [o.name for o in outcomes if o.status == "failed"]
+        if failed:
+            notify("AI & Data Radar", f"El job diario falló en: {', '.join(failed)}")
+        for outcome in outcomes:
+            if outcome.name == "weekly_digest" and outcome.summary.startswith("wrote"):
+                notify("AI & Data Radar", "Tu resumen semanal está listo")
 
     return 0 if all(outcome.status == "completed" for outcome in outcomes) else 1
 

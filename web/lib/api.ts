@@ -251,3 +251,13 @@ export interface AlertGroup {
 
 export const fetchAlerts = (days: number, signal?: AbortSignal) =>
   getJson<AlertGroup[]>(`/api/alerts?days=${days}`, signal);
+
+export interface JobStatus {
+  last_run_at: string | null;
+  stale: boolean;
+  failed: string[];
+  tasks: { name: string; status: string; summary: string }[];
+}
+
+export const fetchJobStatus = (signal?: AbortSignal) =>
+  getJson<JobStatus>("/api/status", signal);
