@@ -24,8 +24,14 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
+from ingestion.pipeline.feeds_service import (
+    ArticleIngestionService,
+    fetch_feed_batches,
+    fetch_hn_batches,
+)
 from ingestion.pipeline.github_releases_service import GithubReleasesIngestionService
 from ingestion.pipeline.huggingface_service import HuggingFaceIngestionService
+from ingestion.sources.feeds_config import DEFAULT_FEEDS_PATH, load_feeds
 from ingestion.sources.watchlist import DEFAULT_WATCHLIST_PATH, load_watchlist
 
 logger = logging.getLogger("jobs.ingestion.daily")
@@ -95,6 +101,46 @@ def github_releases_task(watchlist_path: Path) -> IngestionTask:
         )
 
     return run
+
+
+def feeds_task(feeds_path: Path) -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        config = load_feeds(feeds_path)
+        batches, errors = fetch_feed_batches(config.feeds)
+        result = ArticleIngestionService(
+            session,
+            source_name="Blogs & newsletters",
+            connector_type="feeds",
+            base_url=None,
+        ).run(batches, errors)
+        return TaskOutcome("feeds", result.status, _article_summary(result))
+
+    return run
+
+
+def hacker_news_task(feeds_path: Path) -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        config = load_feeds(feeds_path)
+        batches, errors = fetch_hn_batches(config.hacker_news)
+        result = ArticleIngestionService(
+            session,
+            source_name="Hacker News",
+            connector_type="hacker_news",
+            base_url="https://news.ycombinator.com",
+        ).run(batches, errors)
+        return TaskOutcome("hacker_news", result.status, _article_summary(result))
+
+    return run
+
+
+def _article_summary(result) -> str:
+    summary = (
+        f"discovered={result.items_discovered} created={result.items_created} "
+        f"updated={result.items_updated} skipped={result.items_skipped}"
+    )
+    if result.error_message:
+        summary += f" error={result.error_message}"
+    return summary
 
 
 def huggingface_task(limit: int) -> IngestionTask:
@@ -220,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
+    parser.add_argument("--feeds", type=Path, default=DEFAULT_FEEDS_PATH)
     parser.add_argument("--huggingface-limit", type=int, default=30)
     parser.add_argument("--digest-model", default=settings.summary_model)
     parser.add_argument("--embedding-model", default=settings.embedding_model)
@@ -243,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
         ("arxiv", arxiv_task(args.arxiv_max_results)),
         ("github_releases", github_releases_task(args.watchlist)),
         ("huggingface", huggingface_task(args.huggingface_limit)),
+        ("feeds", feeds_task(args.feeds)),
+        ("hacker_news", hacker_news_task(args.feeds)),
     ]
     if not args.no_embeddings:
         tasks.append(("embeddings", embeddings_task(args.embedding_model)))

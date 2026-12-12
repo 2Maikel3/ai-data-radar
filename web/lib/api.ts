@@ -1,4 +1,4 @@
-export type ContentType = "research" | "release" | "model";
+export type ContentType = "research" | "release" | "model" | "article";
 
 export interface Category {
   slug: string;

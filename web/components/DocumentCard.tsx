@@ -20,6 +20,7 @@ export const TYPE_LABELS: Record<ContentType, string> = {
   research: "Investigación",
   release: "Releases",
   model: "Modelos",
+  article: "Artículos",
 };
 
 const TYPE_STYLE: Record<ContentType, { label: string; badge: string }> = {
@@ -34,6 +35,10 @@ const TYPE_STYLE: Record<ContentType, { label: string; badge: string }> = {
   model: {
     label: "Modelo",
     badge: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  },
+  article: {
+    label: "Artículo",
+    badge: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
   },
 };
 

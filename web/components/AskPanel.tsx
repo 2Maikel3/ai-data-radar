@@ -160,7 +160,7 @@ export function AskPanel() {
                           <span className="font-medium">{doc.title}</span>
                         )}
                         <p className="text-stone-500">
-                          {doc.content_type === "research" ? "Investigación" : doc.content_type === "release" ? "Release" : "Modelo"} ·{" "}
+                          {doc.content_type === "research" ? "Investigación" : doc.content_type === "release" ? "Release" : doc.content_type === "article" ? "Artículo" : "Modelo"} ·{" "}
                           {formatDate(doc.published_at ?? doc.discovered_at)}
                           {cited ? " · citada" : " · consultada"}
                         </p>

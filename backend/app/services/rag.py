@@ -102,7 +102,12 @@ def _recency(item: queries.DocumentSummary):
 
 
 def _render_sources(sources: list[queries.DocumentSummary]) -> str:
-    kinds = {"research": "preprint", "release": "release", "model": "modelo"}
+    kinds = {
+        "research": "preprint",
+        "release": "release",
+        "model": "modelo",
+        "article": "artículo",
+    }
     blocks = []
     for number, item in enumerate(sources, start=1):
         document = item.document

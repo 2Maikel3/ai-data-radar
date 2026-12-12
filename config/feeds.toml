@@ -1,0 +1,104 @@
+# Blogs, newsletters and community sources the radar follows. Edit freely.
+# `categories` are slugs from intelligence/classification/taxonomy.py.
+# Every feed below was reachable when added; a broken one only skips itself.
+
+[[feed]]
+name = "Hugging Face Blog"
+url = "https://huggingface.co/blog/feed.xml"
+categories = ["machine-learning", "natural-language-processing"]
+
+[[feed]]
+name = "OpenAI News"
+url = "https://openai.com/news/rss.xml"
+categories = ["artificial-intelligence"]
+
+[[feed]]
+name = "Google DeepMind Blog"
+url = "https://deepmind.google/blog/rss.xml"
+categories = ["artificial-intelligence"]
+
+[[feed]]
+name = "Google AI Blog"
+url = "https://blog.google/technology/ai/rss/"
+categories = ["artificial-intelligence"]
+
+[[feed]]
+name = "Berkeley AI Research Blog"
+url = "https://bair.berkeley.edu/blog/feed.xml"
+categories = ["machine-learning"]
+
+[[feed]]
+name = "Simon Willison's Weblog"
+url = "https://simonwillison.net/atom/everything/"
+categories = ["artificial-intelligence", "software-engineering"]
+
+[[feed]]
+name = "Ahead of AI (Sebastian Raschka)"
+url = "https://magazine.sebastianraschka.com/feed"
+categories = ["machine-learning"]
+
+[[feed]]
+name = "Latent Space"
+url = "https://www.latent.space/feed"
+categories = ["artificial-intelligence"]
+
+[[feed]]
+name = "Import AI"
+url = "https://importai.substack.com/feed"
+categories = ["artificial-intelligence", "ai-and-society"]
+
+[[feed]]
+name = "Data Engineering Weekly"
+url = "https://www.dataengineeringweekly.com/feed"
+categories = ["data-engineering"]
+
+[[feed]]
+name = "Databricks Blog"
+url = "https://www.databricks.com/feed"
+categories = ["data-engineering", "machine-learning"]
+
+[[feed]]
+name = "Netflix Tech Blog"
+url = "https://netflixtechblog.com/feed"
+categories = ["software-engineering", "data-engineering"]
+
+[[feed]]
+name = "Towards Data Science"
+url = "https://towardsdatascience.com/feed"
+categories = ["data-science"]
+
+[[feed]]
+name = "Machine Learning Mastery"
+url = "https://machinelearningmastery.com/feed/"
+categories = ["machine-learning"]
+
+[[feed]]
+name = "GitHub Blog: AI & ML"
+url = "https://github.blog/ai-and-ml/feed/"
+categories = ["artificial-intelligence", "software-engineering"]
+
+# Hacker News stories (last 7 days) above a score threshold.
+[[hacker_news]]
+query = "LLM"
+min_points = 150
+categories = ["natural-language-processing"]
+
+[[hacker_news]]
+query = "machine learning"
+min_points = 100
+categories = ["machine-learning"]
+
+[[hacker_news]]
+query = "data engineering"
+min_points = 80
+categories = ["data-engineering"]
+
+[[hacker_news]]
+query = "DuckDB"
+min_points = 80
+categories = ["databases", "data-engineering"]
+
+[[hacker_news]]
+query = "AI agents"
+min_points = 150
+categories = ["multi-agent-systems", "artificial-intelligence"]

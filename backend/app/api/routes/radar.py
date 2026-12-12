@@ -176,7 +176,7 @@ def _to_out(
 def list_documents(
     session: SessionDep,
     content_type: Annotated[
-        str | None, Query(pattern="^(research|release|model)$")
+        str | None, Query(pattern="^(research|release|model|article)$")
     ] = None,
     category: str | None = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
