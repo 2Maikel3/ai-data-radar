@@ -27,12 +27,10 @@ KEEP_IDS = 5000
 
 
 def is_configured() -> bool:
-    return bool(
-        settings.alert_email_to
-        and settings.smtp_host
-        and settings.smtp_user
-        and settings.smtp_password
-    )
+    if not settings.alert_email_to:
+        return False
+    smtp = settings.smtp_host and settings.smtp_user and settings.smtp_password
+    return bool(settings.resend_api_key or smtp)
 
 
 def _state_path() -> Path:
