@@ -106,3 +106,11 @@ can be accessed through an authorized remote setup.
 - Update documentation when architecture changes.
 - Record significant architectural decisions.
 - Never assume an unexecuted command succeeded.
+
+## Final step (requested 2026-12-12, do NOT start before everything else is done and the user confirms)
+
+Take the radar beyond the local machine:
+
+- Upload the data to a cloud database: Supabase (Postgres with pgvector for the embeddings), after a verified backup and a migration plan from SQLite.
+- Ship it as a desktop app to run locally, or as a deployed web (Vercel).
+- Pending decisions then: pgvector schema, where the daily job runs, and how the local Ollama models are used (or not) once deployed.
