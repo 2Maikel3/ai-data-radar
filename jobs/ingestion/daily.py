@@ -114,14 +114,17 @@ def digest_task(model: str) -> IngestionTask:
     """Runs last. Works without AI, so a missing model never fails the job."""
 
     def run(session: Session) -> TaskOutcome:
+        from intelligence.providers.ollama import OllamaServer
         from jobs.reports.daily_digest import generate_digest, open_provider
 
-        provider = open_provider(model)
-        try:
-            digest, path = generate_digest(session, provider)
-        finally:
-            if provider is not None:
-                provider.close()
+        # Ollama only runs while the digest is being generated.
+        with OllamaServer() as server:
+            provider = open_provider(model) if server.start() else None
+            try:
+                digest, path = generate_digest(session, provider)
+            finally:
+                if provider is not None:
+                    provider.close()
         summary = (
             f"items={len(digest.items)} ai={digest.ai_model or 'off'} "
             f"ai_failures={digest.ai_failures} file={path}"

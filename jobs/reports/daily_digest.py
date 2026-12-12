@@ -18,7 +18,11 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from intelligence.providers.base import LLMProvider
-from intelligence.providers.ollama import DEFAULT_MODEL, OllamaProvider
+from intelligence.providers.ollama import (
+    DEFAULT_MODEL,
+    OllamaProvider,
+    OllamaServer,
+)
 from intelligence.summarization.digest import (
     Digest,
     DigestLimits,
@@ -75,18 +79,20 @@ def main(argv: list[str] | None = None) -> int:
 
     from database.session import SessionLocal
 
-    provider = None if args.no_ai else open_provider(args.model)
-    try:
-        with SessionLocal() as session:
+    with OllamaServer() as server, SessionLocal() as session:
+        provider = (
+            None if args.no_ai or not server.start() else open_provider(args.model)
+        )
+        try:
             digest, path = generate_digest(
                 session,
                 provider,
                 since_hours=args.since_hours,
                 output_dir=args.output_dir,
             )
-    finally:
-        if provider is not None:
-            provider.close()
+        finally:
+            if provider is not None:
+                provider.close()
 
     print(f"{path} items={len(digest.items)} ai_failures={digest.ai_failures}")
     return 0

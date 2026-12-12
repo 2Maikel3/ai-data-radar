@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import time
 from decimal import Decimal
 from typing import Any, Self
 
@@ -95,3 +98,70 @@ class OllamaProvider:
                 estimated_cost=Decimal(0),
             ),
         )
+
+
+class OllamaServer:
+    """Start ``ollama serve`` on demand and stop it afterwards.
+
+    If a server already answers, it is left alone (and never stopped). Only a
+    process started here is terminated on exit, so Ollama uses no resources
+    outside the radar's own runs.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        startup_timeout: float = 30.0,
+        executable: str | None = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.startup_timeout = startup_timeout
+        self.executable = executable or shutil.which("ollama")
+        self._process: subprocess.Popen | None = None
+
+    def _is_up(self) -> bool:
+        try:
+            return httpx.get(f"{self.base_url}/api/version", timeout=2.0).is_success
+        except httpx.HTTPError:
+            return False
+
+    def start(self) -> bool:
+        """Ensure a server is reachable. Returns False if it cannot be started."""
+        if self._is_up():
+            return True
+        if self.executable is None:
+            return False
+        self._process = subprocess.Popen(
+            [self.executable, "serve"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + self.startup_timeout
+        while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                break
+            if self._is_up():
+                return True
+            time.sleep(0.5)
+        self.stop()
+        return False
+
+    def stop(self) -> None:
+        process, self._process = self._process, None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.stop()

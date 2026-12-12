@@ -242,3 +242,53 @@ def test_render_markdown_labels_ai_summaries_and_handles_empty():
     assert "**Resumen (IA):** Un resumen." in markdown
     assert "sin revisión por pares" in markdown
     assert "Temas: Machine Learning" in markdown
+
+
+def test_ollama_server_leaves_a_running_server_alone(monkeypatch):
+    from intelligence.providers import ollama as module
+
+    started = []
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **k: started.append(a))
+    server = module.OllamaServer(executable="/bin/true")
+    monkeypatch.setattr(server, "_is_up", lambda: True)
+
+    assert server.start() is True
+    server.stop()
+    assert started == []
+
+
+def test_ollama_server_without_executable_cannot_start(monkeypatch):
+    from intelligence.providers import ollama as module
+
+    server = module.OllamaServer(executable=None)
+    server.executable = None
+    monkeypatch.setattr(server, "_is_up", lambda: False)
+
+    assert server.start() is False
+
+
+def test_ollama_server_starts_and_stops_its_own_process(monkeypatch):
+    from intelligence.providers import ollama as module
+
+    class FakeProcess:
+        terminated = False
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+    process = FakeProcess()
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **k: process)
+    server = module.OllamaServer(executable="/bin/ollama", startup_timeout=2)
+    answers = iter([False, True])
+    monkeypatch.setattr(server, "_is_up", lambda: next(answers))
+    monkeypatch.setattr(module.time, "sleep", lambda s: None)
+
+    assert server.start() is True
+    server.stop()
+    assert process.terminated is True
