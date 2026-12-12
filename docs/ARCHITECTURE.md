@@ -247,6 +247,8 @@ What exists today, versus the target design above.
 | Topic classification | Fixed mappings (arXiv category, Hugging Face task, watch list) | No |
 | Search and ranking | SQLite FTS5 + BM25 (title weighted 5×, prefix, accent folding) | No |
 | Summaries (daily digest and the "Resumir" button) | Local LLM through the `LLMProvider` interface | qwen3:4b (Ollama) |
+| Document vectors for semantic retrieval | Local embedding model, vectors stored in `document_embeddings` | qwen3-embedding:0.6b (Ollama) |
+| Question answering (RAG, `POST /api/ask`) | Hybrid retrieval (BM25 + vectors, rank fusion), answer with numbered citations | qwen3:4b |
 
 The summarization model was chosen by measurement; see
 `docs/benchmarks/summarizers-2026-12-12.md`. It is configurable with
@@ -259,9 +261,19 @@ word must appear (as a prefix) in the title or abstract, accents ignored. Each
 user term is quoted, so FTS5 operators typed by the user are plain text.
 Results are ordered by BM25 (a TF-IDF-family score: rare words and short
 documents weigh more) with the title weighted 5× the abstract, then by date.
-There are no embeddings yet, so "similar documents" by meaning is not
-available; `pgvector` or a small local embedding model are the natural next
-steps if lexical search proves insufficient.
+Semantic similarity (embeddings) is used by the RAG, not by the keyword box.
+
+### RAG (question answering)
+
+`POST /api/ask`: (1) the model turns the question into English keywords;
+(2) BM25 over those keywords and cosine similarity over the question's
+embedding each return 20 candidates; (3) reciprocal-rank fusion keeps the
+best 6; (4) the model answers in Spanish using only those sources, citing
+`[n]`, or says there is not enough information, in which case no sources are
+shown. The answer is never stored as fact and is labelled as AI interpretation.
+Embeddings are produced by `jobs.maintenance.embed_documents` and by the daily
+job (new or changed documents only). Measurements:
+`docs/benchmarks/embeddings-2026-12-12.md`.
 
 ### Data rules that matter
 
@@ -277,4 +289,4 @@ steps if lexical search proves insufficient.
 ### Not built yet
 
 Personal library and notes, relevance scoring, automatic database backups,
-semantic similarity, entity extraction, trend analysis, and authentication.
+the "Preguntar" box in the panel, entity extraction, trend analysis, and authentication.

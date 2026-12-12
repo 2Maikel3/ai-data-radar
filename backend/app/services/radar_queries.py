@@ -243,3 +243,12 @@ def retrieve_documents(
         )
     )
     return _attach(session, documents)
+
+
+def documents_by_ids(session: Session, ids: list[str]) -> list[DocumentSummary]:
+    """Documents for ``ids`` (hex or dashed UUID strings), in the order given."""
+    keys = [UUID(i) for i in ids]
+    found = {
+        d.id: d for d in session.scalars(select(Document).where(Document.id.in_(keys)))
+    }
+    return _attach(session, [found[k] for k in keys if k in found])

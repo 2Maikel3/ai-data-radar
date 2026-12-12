@@ -28,7 +28,7 @@ SessionDep = Annotated[Session, Depends(get_db)]
 
 shared_ollama = SharedOllama(model_name=settings.summary_model)
 _summarizer = OnDemandSummarizer(shared_ollama)
-_rag = RagService(shared_ollama)
+_rag = RagService(shared_ollama, settings.embedding_model)
 
 
 def get_summarizer() -> OnDemandSummarizer:

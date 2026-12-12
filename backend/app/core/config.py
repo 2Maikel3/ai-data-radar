@@ -13,6 +13,8 @@ class Settings(BaseSettings):
 
     # Local Ollama model used for summaries (see docs/benchmarks/).
     summary_model: str = "qwen3:4b"
+    # Local Ollama model used for document vectors (see docs/benchmarks/).
+    embedding_model: str = "qwen3-embedding:0.6b"
 
     log_level: str = "INFO"
 

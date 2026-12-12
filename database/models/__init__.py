@@ -5,6 +5,7 @@ from database.models.category import Category
 from database.models.document import Document
 from database.models.document_category import DocumentCategory
 from database.models.document_content import DocumentContent
+from database.models.document_embedding import DocumentEmbedding
 from database.models.document_entity import DocumentEntity
 from database.models.document_identifier import DocumentIdentifier
 from database.models.document_relation import DocumentRelation
@@ -27,6 +28,7 @@ __all__ = [
     "Document",
     "DocumentCategory",
     "DocumentContent",
+    "DocumentEmbedding",
     "DocumentEntity",
     "DocumentIdentifier",
     "DocumentRelation",

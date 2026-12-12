@@ -135,6 +135,31 @@ def digest_task(model: str) -> IngestionTask:
     return run
 
 
+def embeddings_task(model: str) -> IngestionTask:
+    """Vectorize new or changed documents. Skipped (not failed) without Ollama."""
+
+    def run(session: Session) -> TaskOutcome:
+        from intelligence.embeddings.service import embed_missing
+        from intelligence.providers.base import LLMProviderError
+        from intelligence.providers.ollama import OllamaProvider, OllamaServer
+
+        with OllamaServer() as server:
+            if not server.start():
+                return TaskOutcome(
+                    "embeddings", "completed", "skipped: Ollama unavailable"
+                )
+            try:
+                with OllamaProvider(model_name=model) as client:
+                    stats = embed_missing(session, client, model)
+            except LLMProviderError as exc:
+                return TaskOutcome("embeddings", "completed", f"skipped: {exc}")
+        return TaskOutcome(
+            "embeddings", "completed", f"model={model} embedded={stats.embedded}"
+        )
+
+    return run
+
+
 def run_tasks(
     tasks: list[tuple[str, IngestionTask]],
     session_factory: Callable[[], Session],
@@ -177,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
     parser.add_argument("--huggingface-limit", type=int, default=30)
     parser.add_argument("--digest-model", default=settings.summary_model)
+    parser.add_argument("--embedding-model", default=settings.embedding_model)
+    parser.add_argument("--no-embeddings", action="store_true")
     parser.add_argument("--no-digest", action="store_true")
     args = parser.parse_args(argv)
 
@@ -192,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
         ("github_releases", github_releases_task(args.watchlist)),
         ("huggingface", huggingface_task(args.huggingface_limit)),
     ]
+    if not args.no_embeddings:
+        tasks.append(("embeddings", embeddings_task(args.embedding_model)))
     if not args.no_digest:
         tasks.append(("digest", digest_task(args.digest_model)))
 

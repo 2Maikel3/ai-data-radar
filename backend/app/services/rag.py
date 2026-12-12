@@ -18,10 +18,13 @@ from sqlalchemy.orm import Session
 
 from backend.app.services import radar_queries as queries
 from backend.app.services.summarizer import ProviderSource, SummaryUnavailable
+from intelligence.embeddings import service as embeddings
+from intelligence.embeddings.vectors import reciprocal_rank_fusion
 from intelligence.providers.base import LLMProvider, LLMProviderError
 
 PROMPT_VERSION = "rag-answer-v1"
 TOP_K = 6
+CANDIDATES = 20  # per retriever, before fusion
 MAX_SOURCE_CHARS = 1200
 NO_INFO = "No hay información suficiente en los documentos recopilados."
 
@@ -107,16 +110,56 @@ def _render_sources(sources: list[queries.DocumentSummary]) -> str:
     return "\n\n".join(blocks)
 
 
+def _hex(value: str) -> str:
+    return value.replace("-", "")
+
+
+def hybrid_retrieve(
+    session: Session,
+    provider: LLMProvider,
+    question: str,
+    keywords: list[str],
+    embedding_model: str | None,
+    *,
+    limit: int = TOP_K,
+) -> list[queries.DocumentSummary]:
+    """BM25 over the keywords fused with vector search over the question.
+
+    BM25 nails names and version numbers; vectors catch paraphrases and the
+    Spanish-to-English gap. Both lists are merged by reciprocal-rank fusion.
+    Without stored vectors, or if the embedding model fails, BM25 alone.
+    """
+    lexical = queries.retrieve_documents(session, keywords, limit=CANDIDATES)
+    rankings = [[_hex(str(item.document.id)) for item in lexical]]
+    if embedding_model:
+        try:
+            query = embeddings.embed_query(provider, embedding_model, question)
+            semantic = embeddings.vector_search(
+                session, query, embedding_model, limit=CANDIDATES
+            )
+        except (LLMProviderError, ValueError):
+            semantic = []
+        if semantic:
+            rankings.append([_hex(doc_id) for doc_id, _ in semantic])
+    fused = [doc_id for doc_id, _ in reciprocal_rank_fusion(rankings)][:limit]
+    return queries.documents_by_ids(session, fused)
+
+
 class RagService:
-    def __init__(self, provider_source: ProviderSource) -> None:
+    def __init__(
+        self, provider_source: ProviderSource, embedding_model: str | None = None
+    ) -> None:
         self.provider_source = provider_source
+        self.embedding_model = embedding_model
 
     def ask(self, session: Session, question: str) -> RagAnswer:
         question = question.strip()
         try:
             with self.provider_source.provider() as provider:
                 keywords = _keywords(provider, question)
-                sources = queries.retrieve_documents(session, keywords, limit=TOP_K)
+                sources = hybrid_retrieve(
+                    session, provider, question, keywords, self.embedding_model
+                )
                 sources.sort(key=_recency, reverse=True)
                 session.commit()  # end the read transaction before generating
                 if not sources:

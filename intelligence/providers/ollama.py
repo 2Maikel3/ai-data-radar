@@ -102,6 +102,23 @@ class OllamaProvider:
             ),
         )
 
+    def embed(self, texts: list[str], *, model: str) -> list[list[float]]:
+        """Embed ``texts`` with an Ollama embedding model (one vector each)."""
+        try:
+            response = self._client.post(
+                f"{self.base_url}/api/embed",
+                json={"model": model, "input": texts, "truncate": True},
+            )
+            response.raise_for_status()
+            vectors = response.json()["embeddings"]
+        except httpx.HTTPError as exc:
+            raise LLMProviderError(f"Ollama embedding failed: {exc}") from exc
+        except (ValueError, KeyError) as exc:
+            raise LLMProviderError("Ollama returned an invalid embedding") from exc
+        if len(vectors) != len(texts):
+            raise LLMProviderError("Ollama returned the wrong number of embeddings")
+        return vectors
+
 
 class OllamaServer:
     """Start ``ollama serve`` on demand and stop it afterwards.

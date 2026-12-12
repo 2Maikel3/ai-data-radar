@@ -25,4 +25,4 @@ def test_database_schema_is_created(db_session: Session):
         )
     ).scalar_one()
 
-    assert result == 20
+    assert result == 21
