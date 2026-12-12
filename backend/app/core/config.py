@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # Local Ollama model used for document vectors (see docs/benchmarks/).
     embedding_model: str = "qwen3-embedding:0.6b"
 
+    # Local folder for backups, digests and job locks (never committed).
+    storage_dir: str = "storage"
+
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(

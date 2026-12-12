@@ -32,7 +32,7 @@ from intelligence.summarization.digest import (
 
 logger = logging.getLogger("jobs.reports.daily_digest")
 
-DEFAULT_OUTPUT_DIR = Path("storage/digests")
+DEFAULT_OUTPUT_DIR = Path(settings.storage_dir) / "digests"
 
 
 def generate_digest(

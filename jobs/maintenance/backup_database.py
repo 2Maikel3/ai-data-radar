@@ -81,7 +81,9 @@ def backup_database(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep", type=int, default=DEFAULT_KEEP)
-    parser.add_argument("--dir", type=Path, default=Path("storage/backups"))
+    parser.add_argument(
+        "--dir", type=Path, default=Path(settings.storage_dir) / "backups"
+    )
     args = parser.parse_args(argv)
     result = backup_database(
         sqlite_path(settings.database_url), args.dir, keep=args.keep

@@ -30,7 +30,7 @@ from ingestion.sources.watchlist import DEFAULT_WATCHLIST_PATH, load_watchlist
 
 logger = logging.getLogger("jobs.ingestion.daily")
 
-DEFAULT_LOCK_PATH = Path("storage/daily_ingestion.lock")
+DEFAULT_LOCK_PATH = Path(settings.storage_dir) / "daily_ingestion.lock"
 
 # Subject areas relevant to AI, ML, data science/engineering and software.
 ARXIV_DAILY_CATEGORIES = (
@@ -142,7 +142,9 @@ def backup_task(keep: int) -> IngestionTask:
         from jobs.maintenance.backup_database import backup_database, sqlite_path
 
         result = backup_database(
-            sqlite_path(settings.database_url), Path("storage/backups"), keep=keep
+            sqlite_path(settings.database_url),
+            Path(settings.storage_dir) / "backups",
+            keep=keep,
         )
         return TaskOutcome(
             "backup",
