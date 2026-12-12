@@ -44,3 +44,29 @@ def test_sends_new_matches_once(db_session, monkeypatch, tmp_path):
     assert sent[0]["To"] == "me@example.com"
     assert email_alerts.run(db_session) == "nothing new"
     assert len(sent) == 1
+
+
+def test_resend_is_used_when_key_is_set(db_session, monkeypatch, tmp_path):
+    configure(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "smtp_password", None)
+    monkeypatch.setattr(settings, "resend_api_key", "re_test")
+    DocumentRepository(db_session).create(
+        title="DuckDB tips",
+        content_type="article",
+        status="active",
+        published_at=datetime.now(UTC),
+    )
+    db_session.commit()
+    calls = []
+
+    class Reply:
+        status_code = 200
+
+    monkeypatch.setattr(
+        email_alerts.httpx, "post", lambda url, **kw: calls.append((url, kw)) or Reply()
+    )
+    assert email_alerts.run(db_session) == "emailed 1 matches"
+    url, kw = calls[0]
+    assert url == "https://api.resend.com/emails"
+    assert kw["json"]["to"] == ["me@example.com"]
+    assert kw["json"]["from"].endswith("<onboarding@resend.dev>")

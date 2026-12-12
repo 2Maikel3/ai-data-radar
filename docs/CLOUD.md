@@ -41,3 +41,19 @@ This builds `desktop/dist/AI & Data Radar-darwin-arm64/AI & Data Radar.app`; dra
 to Applications. It remembers the project folder it was built from. The panel
 must be built once (`cd web && npm run build`). The app is not code-signed: the
 first time, right-click it and choose Open.
+
+# Email alerts (Resend)
+
+The daily job emails new matches of `config/alerts.toml`, once each.
+
+1. Sign up at resend.com with the email where you want to receive the alerts.
+2. API Keys > Create API key (permission: sending). Copy it once.
+3. In `.env` (never in chat or git):
+
+   ```
+   ALERT_EMAIL_TO=the_email_you_signed_up_with
+   RESEND_API_KEY=re_...
+   ```
+
+Without a verified domain Resend only delivers to the signup email, sent from
+`onboarding@resend.dev`. SMTP (`SMTP_*` in `.env.example`) still works instead.

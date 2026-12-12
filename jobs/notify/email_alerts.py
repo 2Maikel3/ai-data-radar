@@ -1,7 +1,6 @@
 """Email digest of new alert matches (and the weekly digest when it is written).
 
-Sends one plain-text email through the user's own SMTP account. Needs, in ``.env``:
-ALERT_EMAIL_TO, SMTP_HOST, SMTP_PORT (465 = SSL, default), SMTP_USER, SMTP_PASSWORD
+Sends one plain-text email through the user's own SMTP account. Needs, in ``.env``: ALERT_EMAIL_TO plus either RESEND_API_KEY (easiest) or SMTP: SMTP_HOST, SMTP_PORT (465 = SSL, default), SMTP_USER, SMTP_PASSWORD
 (for Gmail use an "app password"). Without them nothing is sent. Each document is
 emailed once: ids already sent are remembered in ``storage/email_sent.json``.
 """
@@ -15,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 
+import httpx
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
@@ -93,13 +93,34 @@ def build_message(found: dict[str, list], weekly: str | None = None) -> EmailMes
     if weekly:
         parts.append("resumen semanal")
     message["Subject"] = "AI & Data Radar: " + " + ".join(parts)
-    message["From"] = settings.smtp_user
+    message["From"] = (
+        settings.alert_email_from if settings.resend_api_key else settings.smtp_user
+    )
     message["To"] = settings.alert_email_to
     message.set_content("\n".join(lines))
     return message
 
 
+def send_resend(message: EmailMessage) -> None:
+    response = httpx.post(
+        "https://api.resend.com/emails",
+        headers={"Authorization": f"Bearer {settings.resend_api_key}"},
+        json={
+            "from": message["From"],
+            "to": [message["To"]],
+            "subject": message["Subject"],
+            "text": message.get_content(),
+        },
+        timeout=30,
+    )
+    if response.status_code >= 400:
+        raise RuntimeError(f"Resend rejected the email ({response.status_code})")
+
+
 def send(message: EmailMessage) -> None:
+    if settings.resend_api_key:
+        send_resend(message)
+        return
     context = ssl.create_default_context()
     port = settings.smtp_port
     if port == 465:

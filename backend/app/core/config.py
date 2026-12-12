@@ -27,6 +27,9 @@ class Settings(BaseSettings):
 
     # Optional email alerts through your own SMTP account (Gmail: use an app password).
     alert_email_to: str | None = None
+    # Resend (https://resend.com): API key; free plan, sender onboarding@resend.dev.
+    resend_api_key: str | None = None
+    alert_email_from: str = "AI & Data Radar <onboarding@resend.dev>"
     smtp_host: str | None = None
     smtp_port: int = 465
     smtp_user: str | None = None
