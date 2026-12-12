@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     # Postgres URI of the Supabase copy (Session pooler). Optional; keep it in .env only.
     supabase_db_url: str | None = None
 
+    # Optional email alerts through your own SMTP account (Gmail: use an app password).
+    alert_email_to: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 465
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(

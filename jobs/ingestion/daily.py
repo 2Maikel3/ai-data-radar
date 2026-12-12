@@ -172,6 +172,15 @@ def fulltext_task() -> IngestionTask:
     return run
 
 
+def email_alerts_task() -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        from jobs.notify.email_alerts import run as send_alerts
+
+        return TaskOutcome("email_alerts", "completed", send_alerts(session))
+
+    return run
+
+
 def cloud_sync_task() -> IngestionTask:
     """Last step: mirror new data to Supabase when SUPABASE_DB_URL is set."""
 
@@ -384,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_digest:
         tasks.append(("digest", digest_task(args.digest_model)))
         tasks.append(("weekly_digest", weekly_digest_task()))
+    tasks.append(("email_alerts", email_alerts_task()))
     tasks.append(("cloud_sync", cloud_sync_task()))
 
     with single_instance_lock(args.lock_path) as acquired:
