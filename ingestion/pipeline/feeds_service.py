@@ -7,6 +7,7 @@ skipped; the others still persist.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -14,8 +15,10 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from database.models.document import Document
 from database.repositories.document_identifier_repository import (
     DocumentIdentifierRepository,
 )
@@ -29,6 +32,17 @@ from intelligence.classification.rule_based import TaxonomyAssigner
 
 IDENTIFIER_TYPE = "url"
 MAX_URL_CHARS = 512
+MIN_TITLE_KEY_CHARS = 15  # shorter titles are too generic to match on
+_ARXIV_URL = re.compile(
+    r"^https?://(?:www\.)?arxiv\.org/(?:abs|pdf)/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$"
+)
+
+
+def title_key(title: str) -> str:
+    """Lowercase alphanumerics only, so "Foo: Bar!" and "foo bar" collide."""
+    return re.sub(r"[\W_]+", "", title.lower())
+
+
 CLASSIFICATION_METHOD = "feed_mapping"
 
 Batch = tuple[tuple[str, ...], list[FeedItem]]  # (categories, items)
@@ -128,6 +142,15 @@ class ArticleIngestionService:
         try:
             with self.session.begin():
                 assigner = TaxonomyAssigner(self.session, CLASSIFICATION_METHOD)
+                self._titles = {
+                    title_key(t): i
+                    for i, t in self.session.execute(
+                        select(Document.id, Document.title).where(
+                            Document.content_type == "article"
+                        )
+                    )
+                    if len(title_key(t)) >= MIN_TITLE_KEY_CHARS
+                }
                 seen: set[str] = set()
                 for categories, items in batches:
                     for item in items:
@@ -187,6 +210,10 @@ class ArticleIngestionService:
         document = self.identifiers.get_document_by_identifier(
             identifier_type=IDENTIFIER_TYPE, identifier_value=item.url
         )
+        if document is None:
+            duplicate = self._find_duplicate(item)
+            if duplicate is not None:
+                return self._attach_duplicate(source_id, item, duplicate)
         is_new = document is None
         fields = {
             "title": item.title,
@@ -240,9 +267,40 @@ class ArticleIngestionService:
             )
 
         reclassified = assigner.assign(document.id, categories)
+        key = title_key(item.title)
+        if is_new and len(key) >= MIN_TITLE_KEY_CHARS:
+            self._titles.setdefault(key, document.id)
         if is_new:
             return "items_created"
         return "items_updated" if changed or reclassified else "items_skipped"
+
+    def _find_duplicate(self, item: FeedItem) -> Document | None:
+        """An existing document for the same work reached through another URL."""
+        match = _ARXIV_URL.match(item.url)
+        if match:
+            found = self.identifiers.get_document_by_identifier(
+                identifier_type="arxiv", identifier_value=match.group(1)
+            )
+            if found is not None:
+                return found
+        existing_id = self._titles.get(title_key(item.title))
+        return self.documents.get_by_id(existing_id) if existing_id else None
+
+    def _attach_duplicate(self, source_id, item: FeedItem, document: Document) -> str:
+        """Record the sighting on the existing document; never create a second one."""
+        self.identifiers.create(
+            document_id=document.id,
+            identifier_type=IDENTIFIER_TYPE,
+            identifier_value=item.url,
+        )
+        self.observations.create(
+            document_id=document.id,
+            source_id=source_id,
+            external_id=item.url,
+            source_url=item.url,
+            source_metadata=item.observation_metadata(),
+        )
+        return "items_skipped"
 
     def _get_or_create_source(self):
         for source in self.sources.list_sources(limit=1000):

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from database.models.document import Document
+from database.repositories.document_repository import DocumentRepository
 from ingestion.connectors.feeds import (
     FeedClient,
     FeedError,
@@ -170,3 +171,84 @@ def test_failing_feed_does_not_block_others():
     feeds = [FeedSpec("bad", "https://x/f", ()), FeedSpec("good", "https://y/f", ())]
     batches, errors = fetch_feed_batches(feeds, Client)
     assert len(batches) == 1 and errors == ["bad: down"]
+
+
+def test_same_title_from_another_url_is_not_a_second_document(db_session):
+    service(db_session).run(
+        [((), [item(url="https://a.example/p", title="A long enough shared title")])]
+    )
+    again = service(db_session).run(
+        [
+            (
+                (),
+                [
+                    item(
+                        url="https://b.example/other",
+                        title="A long enough: Shared Title!",
+                    )
+                ],
+            )
+        ]
+    )
+    assert again.items_created == 0 and again.items_skipped == 1
+    assert count(db_session) == 1
+    # the alias is remembered: no work the next time either
+    third = service(db_session).run(
+        [
+            (
+                (),
+                [
+                    item(
+                        url="https://b.example/other",
+                        title="A long enough: Shared Title!",
+                    )
+                ],
+            )
+        ]
+    )
+    assert third.items_created == 0 and count(db_session) == 1
+
+
+def test_short_titles_are_never_merged(db_session):
+    result = service(db_session).run(
+        [
+            (
+                (),
+                [
+                    item(url="https://a.example/1", title="News"),
+                    item(url="https://a.example/2", title="News"),
+                ],
+            )
+        ]
+    )
+    assert result.items_created == 2
+
+
+def test_arxiv_link_maps_to_the_existing_paper(db_session):
+    from database.repositories.document_identifier_repository import (
+        DocumentIdentifierRepository,
+    )
+
+    paper = DocumentRepository(db_session).create(
+        title="Some paper", content_type="research", status="active"
+    )
+    DocumentIdentifierRepository(db_session).create(
+        document_id=paper.id, identifier_type="arxiv", identifier_value="2612.01234"
+    )
+    db_session.commit()
+
+    result = service(db_session).run(
+        [
+            (
+                (),
+                [
+                    item(
+                        url="https://arxiv.org/abs/2612.01234v2",
+                        title="HN title for it",
+                    )
+                ],
+            )
+        ]
+    )
+
+    assert result.items_created == 0 and count(db_session) == 1
