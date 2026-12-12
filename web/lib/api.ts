@@ -131,14 +131,17 @@ export const fetchStats = (signal?: AbortSignal) =>
 
 export async function fetchLatestDigest(
   signal?: AbortSignal,
+  kind: "daily" | "weekly" = "daily",
 ): Promise<Digest | null> {
-  const response = await fetch("/api/digest/latest", {
+  const path = kind === "weekly" ? "/api/digest/weekly/latest" : "/api/digest/latest";
+  const response = await fetch(path, {
     signal,
     cache: "no-store",
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return (await response.json()) as Digest;
+  const body = await response.json();
+  return { date: body.date ?? body.week, markdown: body.markdown } as Digest;
 }
 
 export async function summarizeDocument(

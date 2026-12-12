@@ -58,6 +58,7 @@ SECTION_TITLES: dict[str, str] = {
     "research": "Investigación (preprints de arXiv, sin revisión por pares)",
     "release": "Novedades de software (GitHub Releases)",
     "model": "Modelos en tendencia (Hugging Face)",
+    "article": "Blogs, newsletters y comunidad",
 }
 
 
@@ -66,6 +67,7 @@ class DigestLimits:
     research: int = 6
     release: int = 6
     model: int = 5
+    article: int = 6
 
     def for_type(self, content_type: str) -> int:
         return getattr(self, content_type)
@@ -161,6 +163,7 @@ def _build_prompt(item: DigestItem) -> str:
         "research": "preprint de arXiv",
         "release": "release de software",
         "model": "modelo de Hugging Face",
+        "article": "artículo de blog, newsletter o comunidad",
     }[item.content_type]
     return f"Tipo: {kind}\nTítulo: {item.title}\n\nTexto:\n{item.text}"
 

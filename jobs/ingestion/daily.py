@@ -18,6 +18,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -38,6 +39,8 @@ from intelligence.entities.tagger import (
     load_rules,
     tag_documents,
 )
+from intelligence.summarization.weekly import build_weekly_markdown
+from jobs.reports.weekly_digest import WEEKLY_DIR, due_week
 
 logger = logging.getLogger("jobs.ingestion.daily")
 
@@ -158,6 +161,23 @@ def entities_task(path: Path) -> IngestionTask:
             "completed",
             f"entities={len(rules)} documents={stats.documents} new_links={stats.new_links}",
         )
+
+    return run
+
+
+def weekly_digest_task() -> IngestionTask:
+    def run(session: Session) -> TaskOutcome:
+        week = due_week(datetime.now().astimezone().date())
+        if week is None:
+            return TaskOutcome("weekly_digest", "completed", "not a report day")
+        path = WEEKLY_DIR / f"{week}.md"
+        if path.exists():
+            return TaskOutcome(
+                "weekly_digest", "completed", f"{path.name} already written"
+            )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(build_weekly_markdown(session), encoding="utf-8")
+        return TaskOutcome("weekly_digest", "completed", f"wrote {path.name}")
 
     return run
 
@@ -318,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         tasks.append(("embeddings", embeddings_task(args.embedding_model)))
     if not args.no_digest:
         tasks.append(("digest", digest_task(args.digest_model)))
+        tasks.append(("weekly_digest", weekly_digest_task()))
 
     with single_instance_lock(args.lock_path) as acquired:
         if not acquired:

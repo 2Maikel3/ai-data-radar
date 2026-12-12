@@ -30,7 +30,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "feed", label: "Radar" },
   { id: "trends", label: "Tendencias" },
   { id: "ask", label: "Preguntar" },
-  { id: "digest", label: "Digest de hoy" },
+  { id: "digest", label: "Digest" },
 ];
 
 const selectClass =
@@ -144,6 +144,7 @@ export default function Dashboard() {
   const [categories, setCategories] = useState<CategoryCount[]>([]);
   const [page, setPage] = useState<DocumentPage | null>(null);
   const [digest, setDigest] = useState<Digest | null | undefined>(undefined);
+  const [digestKind, setDigestKind] = useState<"daily" | "weekly">("daily");
   const [error, setError] = useState<string | null>(null);
 
   // Debounce the search box so we do not query on every keystroke.
@@ -187,13 +188,13 @@ export default function Dashboard() {
   useEffect(() => {
     if (view !== "digest" || digest !== undefined) return;
     const controller = new AbortController();
-    fetchLatestDigest(controller.signal)
+    fetchLatestDigest(controller.signal, digestKind)
       .then(setDigest)
       .catch((e) => {
         if (!controller.signal.aborted) setError(errorMessage(e));
       });
     return () => controller.abort();
-  }, [view, digest]);
+  }, [view, digest, digestKind]);
 
   const total = page?.total ?? 0;
   const byType = stats?.documents_by_type ?? {};
@@ -282,11 +283,35 @@ export default function Dashboard() {
             }}
           />
         ) : view === "digest" ? (
-          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-8">
+          <section className="mx-auto max-w-3xl">
+            <div role="group" aria-label="Tipo de digest" className="mb-4 flex w-fit overflow-hidden rounded-lg border border-stone-200 bg-white text-sm dark:border-stone-800 dark:bg-stone-900">
+              {(["daily", "weekly"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  aria-pressed={digestKind === kind}
+                  onClick={() => {
+                    setDigest(undefined);
+                    setDigestKind(kind);
+                  }}
+                  className={`px-3.5 py-2 transition ${
+                    digestKind === kind
+                      ? "bg-stone-900 font-medium text-white dark:bg-stone-100 dark:text-stone-900"
+                      : "text-stone-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+                  }`}
+                >
+                  {kind === "daily" ? "Diario" : "Semanal"}
+                </button>
+              ))}
+            </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-8">
             {digest === undefined ? (
               <Skeleton />
             ) : digest === null ? (
-              <p className="text-stone-500">Todavía no se ha generado ningún digest.</p>
+              <p className="text-stone-500">
+                {digestKind === "weekly"
+                  ? "Todavía no hay resumen semanal: se genera cada domingo con el job diario."
+                  : "Todavía no se ha generado ningún digest."}
+              </p>
             ) : (
               <div className="prose-radar">
                 <ReactMarkdown
@@ -302,6 +327,7 @@ export default function Dashboard() {
                 </ReactMarkdown>
               </div>
             )}
+            </div>
           </section>
         ) : (
           <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 md:grid-cols-[220px_minmax(0,1fr)]">

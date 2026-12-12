@@ -206,6 +206,17 @@ def search_documents(
     return _attach(session, documents), int(total or 0)
 
 
+def documents_since(session: Session, since: datetime) -> list[DocumentSummary]:
+    """Active documents published (or discovered, if undated) since ``since``."""
+    moment = func.coalesce(Document.published_at, Document.discovered_at)
+    documents = session.scalars(
+        select(Document)
+        .where(Document.status == "active", moment >= since.replace(tzinfo=None))
+        .order_by(moment.desc())
+    )
+    return _attach(session, list(documents))
+
+
 def get_document(session: Session, document_id: UUID) -> DocumentSummary | None:
     document = session.get(Document, document_id)
     if document is None:

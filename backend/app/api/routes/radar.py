@@ -23,7 +23,8 @@ from intelligence.providers.ollama import SharedOllama
 
 router = APIRouter(prefix="/api", tags=["Radar"])
 
-DIGEST_DIR = Path("storage/digests")
+DIGEST_DIR = Path(settings.storage_dir) / "digests"
+_WEEKLY_NAME = re.compile(r"\d{4}-W\d{2}\.md")
 _DIGEST_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.md")
 
 SessionDep = Annotated[Session, Depends(get_db)]
@@ -291,20 +292,32 @@ def get_stats(session: SessionDep) -> StatsOut:
     )
 
 
-@router.get("/digest/latest", response_model=DigestOut)
-def latest_digest() -> DigestOut:
+def _latest_markdown(directory: Path, name_re: re.Pattern[str]) -> tuple[str, str]:
     files = (
-        sorted(p for p in DIGEST_DIR.glob("*.md") if _DIGEST_NAME.fullmatch(p.name))
-        if DIGEST_DIR.is_dir()
+        sorted(p for p in directory.glob("*.md") if name_re.fullmatch(p.name))
+        if directory.is_dir()
         else []
     )
     if not files:
         raise HTTPException(status_code=404, detail="No digest generated yet")
-    latest = files[-1]
-    return DigestOut(
-        date=date.fromisoformat(latest.stem),
-        markdown=latest.read_text(encoding="utf-8"),
-    )
+    return files[-1].stem, files[-1].read_text(encoding="utf-8")
+
+
+@router.get("/digest/latest", response_model=DigestOut)
+def latest_digest() -> DigestOut:
+    stem, markdown = _latest_markdown(DIGEST_DIR, _DIGEST_NAME)
+    return DigestOut(date=date.fromisoformat(stem), markdown=markdown)
+
+
+class WeeklyDigestOut(BaseModel):
+    week: str
+    markdown: str
+
+
+@router.get("/digest/weekly/latest", response_model=WeeklyDigestOut)
+def latest_weekly_digest() -> WeeklyDigestOut:
+    stem, markdown = _latest_markdown(DIGEST_DIR / "weekly", _WEEKLY_NAME)
+    return WeeklyDigestOut(week=stem, markdown=markdown)
 
 
 class AskIn(BaseModel):
