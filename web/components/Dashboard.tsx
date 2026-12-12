@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 
+import { AlertsPanel } from "@/components/AlertsPanel";
 import { AskPanel } from "@/components/AskPanel";
 import { DocumentCard, TYPE_LABELS } from "@/components/DocumentCard";
 import { TrendsPanel } from "@/components/TrendsPanel";
@@ -24,11 +25,12 @@ import {
 
 const PAGE_SIZE = 20;
 
-type View = "feed" | "trends" | "ask" | "digest";
+type View = "feed" | "trends" | "alerts" | "ask" | "digest";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "feed", label: "Radar" },
   { id: "trends", label: "Tendencias" },
+  { id: "alerts", label: "Alertas" },
   { id: "ask", label: "Preguntar" },
   { id: "digest", label: "Digest" },
 ];
@@ -274,6 +276,14 @@ export default function Dashboard() {
 
         {view === "ask" ? (
           <AskPanel />
+        ) : view === "alerts" ? (
+          <AlertsPanel
+            onTopic={(slug) => {
+              clearFilters();
+              setCategory(slug);
+              setView("feed");
+            }}
+          />
         ) : view === "trends" ? (
           <TrendsPanel
             onSearch={(term) => {

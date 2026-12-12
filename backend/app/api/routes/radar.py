@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -19,6 +19,7 @@ from backend.app.services.rag import RagService
 from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
 from backend.app.services.trends import entity_trends
 from database.session import get_db
+from intelligence.alerts.matcher import AlertsConfigError, document_authors, load_alerts
 from intelligence.providers.ollama import SharedOllama
 
 router = APIRouter(prefix="/api", tags=["Radar"])
@@ -266,6 +267,44 @@ def trends(
         )
         for t in entity_trends(session, days=days)
     ]
+
+
+class AlertOut(BaseModel):
+    name: str
+    count: int
+    documents: list[DocumentOut]
+
+
+@router.get("/alerts", response_model=list[AlertOut])
+def alerts(
+    session: SessionDep,
+    days: Annotated[int, Query(ge=1, le=90)] = 14,
+) -> list[AlertOut]:
+    try:
+        configured = load_alerts()
+    except (AlertsConfigError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail=f"alerts.toml: {exc}") from exc
+    items = queries.documents_since(session, datetime.now(UTC) - timedelta(days=days))
+    liked = queries.liked_topic_slugs(session)
+    result = []
+    for alert in configured:
+        hits = [
+            item
+            for item in items
+            if alert.matches(
+                item.document.title,
+                item.document.abstract,
+                document_authors(item.document.raw_metadata),
+            )
+        ]
+        result.append(
+            AlertOut(
+                name=alert.name,
+                count=len(hits),
+                documents=[_to_out(item, liked) for item in hits[:20]],
+            )
+        )
+    return result
 
 
 @router.get("/categories", response_model=list[CategoryCount])

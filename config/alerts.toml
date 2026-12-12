@@ -1,0 +1,24 @@
+# Alerts: documents from the last days that match any keyword or author.
+# keywords: whole-word, case-insensitive, searched in title and abstract.
+# authors: case-insensitive part of an author name (arXiv authors, blog authors,
+# GitHub release publishers). Edit freely; the panel reads this file on every visit.
+
+[[alert]]
+name = "RAG y búsqueda"
+keywords = ["RAG", "retrieval-augmented generation", "reranking", "vector search"]
+
+[[alert]]
+name = "Agentes"
+keywords = ["AI agents", "LLM agents", "agentic", "tool use", "MCP"]
+
+[[alert]]
+name = "Series temporales"
+keywords = ["time series", "time-series", "forecasting", "anomaly detection"]
+
+[[alert]]
+name = "Data engineering moderno"
+keywords = ["DuckDB", "Polars", "Iceberg", "Delta Lake", "dbt", "lakehouse"]
+
+[[alert]]
+name = "Autores a seguir"
+authors = ["Yann LeCun", "Andrej Karpathy", "Sebastian Raschka", "Simon Willison"]

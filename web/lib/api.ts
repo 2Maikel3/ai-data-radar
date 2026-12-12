@@ -242,3 +242,12 @@ export interface Trend {
 
 export const fetchTrends = (days: number, signal?: AbortSignal) =>
   getJson<Trend[]>(`/api/trends?days=${days}`, signal);
+
+export interface AlertGroup {
+  name: string;
+  count: number;
+  documents: RadarDocument[];
+}
+
+export const fetchAlerts = (days: number, signal?: AbortSignal) =>
+  getJson<AlertGroup[]>(`/api/alerts?days=${days}`, signal);
