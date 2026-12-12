@@ -110,6 +110,27 @@ def huggingface_task(limit: int) -> IngestionTask:
     return run
 
 
+def digest_task(model: str) -> IngestionTask:
+    """Runs last. Works without AI, so a missing model never fails the job."""
+
+    def run(session: Session) -> TaskOutcome:
+        from jobs.reports.daily_digest import generate_digest, open_provider
+
+        provider = open_provider(model)
+        try:
+            digest, path = generate_digest(session, provider)
+        finally:
+            if provider is not None:
+                provider.close()
+        summary = (
+            f"items={len(digest.items)} ai={digest.ai_model or 'off'} "
+            f"ai_failures={digest.ai_failures} file={path}"
+        )
+        return TaskOutcome(name="digest", status="completed", summary=summary)
+
+    return run
+
+
 def run_tasks(
     tasks: list[tuple[str, IngestionTask]],
     session_factory: Callable[[], Session],
@@ -151,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock-path", type=Path, default=DEFAULT_LOCK_PATH)
     parser.add_argument("--watchlist", type=Path, default=DEFAULT_WATCHLIST_PATH)
     parser.add_argument("--huggingface-limit", type=int, default=30)
+    parser.add_argument("--digest-model", default="qwen3:8b")
+    parser.add_argument("--no-digest", action="store_true")
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -165,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         ("github_releases", github_releases_task(args.watchlist)),
         ("huggingface", huggingface_task(args.huggingface_limit)),
     ]
+    if not args.no_digest:
+        tasks.append(("digest", digest_task(args.digest_model)))
 
     with single_instance_lock(args.lock_path) as acquired:
         if not acquired:
