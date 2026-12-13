@@ -1,60 +1,79 @@
 # AI & Data Radar
 
-Personal Technology Intelligence Hub.
+**EN** — A local-first personal radar for AI, machine learning, data science and data
+engineering news. It collects from trusted sources, deduplicates, ranks by relevance,
+answers questions over what it collected (RAG) and mirrors the data to the cloud for
+read-only access from a phone or the public web. Everything AI runs locally and free
+(Ollama), with no API costs.
 
-AI & Data Radar is a local-first platform designed to discover,
-monitor, understand and organize relevant developments in:
+**ES** — Radar personal *local-first* de novedades en IA, ML, ciencia de datos e ingeniería
+de datos. Recoge fuentes fiables, elimina duplicados, ordena por relevancia, responde
+preguntas sobre lo recogido (RAG) y replica los datos en la nube para consultarlos en
+solo lectura desde el móvil o la web pública. La IA corre en local y gratis (Ollama).
 
-- Artificial Intelligence
-- Machine Learning
-- Data Science
-- Data Engineering
-- Software Engineering
+<!-- Screenshots: add docs/images/panel.png, mobile.png and reference them here. -->
 
-## Core capabilities
+## What it does
 
-- Automated ingestion from reliable sources.
-- Research papers, models and technology monitoring.
-- Normalization and deduplication.
-- AI-powered technical analysis.
-- Relevance ranking and trend detection.
-- Personal technical knowledge base.
-- Technical conversational assistant.
-- Daily and weekly intelligence reports.
+- **Ingestion** from arXiv, GitHub releases, Hugging Face, 30+ blogs/newsletters (RSS/Atom)
+  and Hacker News. Provenance and versions are kept; duplicates are merged by stable
+  identifiers or title, never silently dropped.
+- **Full text** of articles (robots.txt-aware) and **local AI summaries** (Ollama,
+  `qwen3:4b`), always labelled as AI interpretation.
+- **Relevance ranking** (novelty, impact, AI/data fit, applicability, evidence, personal
+  interest learnt from what you save or discard, by topic and by entity).
+- **Hybrid search + RAG**: SQLite FTS5 (BM25) plus local embeddings, merged with reciprocal
+  rank fusion; answers cite their sources. A fixed evaluation set lives in `docs/evals/`.
+- **Entities, trends, alerts, daily and weekly digests**, email alerts (Resend or SMTP).
+- **Source health checks**: flags feeds that fail, stay empty or go silent.
+- **Cloud mirror** (Supabase Postgres + pgvector, row-level security) and a private
+  read-only mobile app (`mobile/`) and public read-only site (`public-web/`).
+- **Desktop app** (Electron shell in `desktop/`) that starts the local stack.
 
 ## Architecture
 
-- Frontend: Next.js, React and TypeScript.
-- Backend: Python and FastAPI.
-- Database: SQLite for the MVP.
-- ORM: SQLAlchemy.
-- Migrations: Alembic.
-- Search: SQLite FTS5.
-- Scheduling: macOS launchd.
-- AI: Provider-independent LLM integration.
+Modular monolith, deliberately simple (see `docs/ARCHITECTURE.md` and `docs/adr/`).
 
-## Project structure
+| Layer | Technology |
+|---|---|
+| API | Python 3.12, FastAPI, Pydantic Settings |
+| Persistence | SQLAlchemy 2, Alembic, SQLite (WAL, FTS5) |
+| Ingestion | Python connectors, normalizers, dedup, daily job (launchd) |
+| AI | Ollama (local), provider abstraction, versioned prompts, evidence references |
+| Panel | Next.js (App Router), React, TypeScript, Tailwind |
+| Cloud | Supabase (Postgres, pgvector, RLS), Vercel |
+| Desktop | Electron |
 
-- web/: frontend application.
-- backend/: API application.
-- ingestion/: source connectors and data pipelines.
-- intelligence/: AI processing and analysis.
-- database/: persistence and repositories.
-- jobs/: scheduled and background jobs.
-- config/: application configuration.
-- storage/: local application data.
-- tests/: automated tests.
-- docs/: technical documentation.
+The local SQLite database is the master; a daily job pushes only new data one-way to
+Supabase. The data model is documented in `docs/DATA_MODEL.md`.
 
-## Development status
+## Run it locally
 
-Implemented (local, SQLite):
+Requirements: Python 3.12, Node 20+, optionally [Ollama](https://ollama.com).
 
-- arXiv, GitHub Releases (watch list in `config/watchlist.toml`) and Hugging Face trending-models ingestion, with provenance and idempotent replay.
-- Rule-based classification into the internal taxonomy (no AI).
-- Daily entry point: `python -m jobs.ingestion.daily`. To schedule it with launchd: `scripts/launchd/install_daily_ingestion.sh [HOUR] [MINUTE]`.
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env            # all keys are optional
+alembic upgrade head
+python -m jobs.ingestion.daily  # collect data (add --help for options)
+scripts/run_radar.sh            # API on :8000, panel on :3000
+```
 
-- Daily digest (`storage/digests/`) summarized by a local Ollama model (`qwen3:4b` by default, chosen by measurement: see `docs/benchmarks/`; change it with `SUMMARY_MODEL` in `.env`), started on demand and stopped afterwards. Works without AI.
-- Read-only API (`/api/documents`, `/api/categories`, `/api/stats`, `/api/digest/latest`) and a local web panel (Next.js, `web/`). Start both with `scripts/run_radar.sh` and open http://localhost:3000.
+Tests and checks:
 
-Not implemented yet: full-text search (FTS5), personal library and notes, relevance ranking, backups.
+```bash
+pytest && ruff check . && ruff format --check .
+```
+
+## Configuration
+
+Sources and behaviour live in `config/` (`feeds.toml`, `entities.toml`, `alerts.toml`).
+Secrets go only in `.env` (git-ignored); `.env.example` lists every option. Cloud sync,
+email alerts and the GitHub token are opt-in.
+
+## Notes
+
+Built incrementally with an AI pair programmer; design decisions are recorded in
+`docs/adr/`. Content collected from third-party sources stays in the local database and is
+not part of this repository.
