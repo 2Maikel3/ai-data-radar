@@ -175,6 +175,22 @@ def fulltext_task() -> IngestionTask:
     return run
 
 
+def source_health_task() -> IngestionTask:
+    """Reports feeds that fail, stay empty or went quiet (never fails the job)."""
+
+    def run(session: Session) -> TaskOutcome:
+        from backend.app.services.source_health import feed_health
+
+        names = [f.name for f in load_feeds(DEFAULT_FEEDS_PATH).feeds]
+        bad = [h for h in feed_health(session, names) if h.status != "ok"]
+        listing = "; ".join(f"{h.name} ({h.status})" for h in bad)
+        return TaskOutcome(
+            "source_health", "completed", f"flagged={len(bad)} {listing}"[:500]
+        )
+
+    return run
+
+
 def email_alerts_task() -> IngestionTask:
     def run(session: Session) -> TaskOutcome:
         from jobs.notify.email_alerts import run as send_alerts
@@ -406,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_digest:
         tasks.append(("digest", digest_task(args.digest_model)))
         tasks.append(("weekly_digest", weekly_digest_task()))
+    tasks.append(("source_health", source_health_task()))
     tasks.append(("email_alerts", email_alerts_task()))
     tasks.append(("cloud_sync", cloud_sync_task()))
 

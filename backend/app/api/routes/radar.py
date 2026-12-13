@@ -16,6 +16,7 @@ from backend.app.core.config import settings
 from backend.app.services import library
 from backend.app.services import radar_queries as queries
 from backend.app.services.rag import RagService
+from backend.app.services.source_health import feed_health
 from backend.app.services.summarizer import OnDemandSummarizer, SummaryError
 from backend.app.services.trends import entity_trends
 from database.session import get_db
@@ -306,6 +307,34 @@ def alerts(
             )
         )
     return result
+
+
+class FeedHealthOut(BaseModel):
+    name: str
+    items: int
+    last_item_at: datetime | None
+    status: str
+    detail: str | None
+
+
+@router.get("/sources/health", response_model=list[FeedHealthOut])
+def sources_health(session: SessionDep) -> list[FeedHealthOut]:
+    from ingestion.sources.feeds_config import DEFAULT_FEEDS_PATH, load_feeds
+
+    names = [feed.name for feed in load_feeds(DEFAULT_FEEDS_PATH).feeds]
+    return [
+        FeedHealthOut(**vars_)
+        for vars_ in (
+            {
+                "name": h.name,
+                "items": h.items,
+                "last_item_at": h.last_item_at,
+                "status": h.status,
+                "detail": h.detail,
+            }
+            for h in feed_health(session, names)
+        )
+    ]
 
 
 class JobStatusOut(BaseModel):
