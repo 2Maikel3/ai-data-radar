@@ -24,7 +24,10 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
-from backend.app.services.library_summaries import summarize_library
+from backend.app.services.library_summaries import (
+    summarize_library,
+    summarize_recent_articles,
+)
 from ingestion.connectors.github_releases import GithubReleasesClient
 from ingestion.pipeline.arxiv_service import ArxivIngestionService
 from ingestion.pipeline.feeds_service import (
@@ -222,8 +225,16 @@ def weekly_digest_task() -> IngestionTask:
                 "weekly_digest", "completed", f"{path.name} already written"
             )
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(build_weekly_markdown(session), encoding="utf-8")
-        return TaskOutcome("weekly_digest", "completed", f"wrote {path.name}")
+        markdown = build_weekly_markdown(session)
+        path.write_text(markdown, encoding="utf-8")
+        note = f"wrote {path.name}"
+        if settings.weekly_email:
+            from jobs.notify.email_alerts import is_configured, send_weekly
+
+            if is_configured():
+                send_weekly(markdown)
+                note += " emailed"
+        return TaskOutcome("weekly_digest", "completed", note)
 
     return run
 
@@ -260,6 +271,8 @@ def digest_task(model: str) -> IngestionTask:
                     library_note = f"{stats.summarized}/{stats.pending}" + (
                         f" failed={stats.failed}" if stats.failed else ""
                     )
+                    recent = summarize_recent_articles(session, provider)
+                    library_note += f" articles={recent.summarized}/{recent.pending}"
             finally:
                 if provider is not None:
                     provider.close()

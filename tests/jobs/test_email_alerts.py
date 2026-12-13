@@ -72,3 +72,12 @@ def test_resend_is_used_when_key_is_set(db_session, monkeypatch, tmp_path):
     assert url == "https://api.resend.com/emails"
     assert kw["json"]["to"] == ["me@example.com"]
     assert kw["json"]["from"].endswith("<onboarding@resend.dev>")
+
+
+def test_weekly_digest_email_has_the_text(monkeypatch, tmp_path):
+    configure(monkeypatch, tmp_path)
+    sent = []
+    monkeypatch.setattr(email_alerts, "send", sent.append)
+    email_alerts.send_weekly("# Semana 50\nTodo bien")
+    assert sent[0]["Subject"].endswith("resumen semanal")
+    assert "Todo bien" in sent[0].get_content()

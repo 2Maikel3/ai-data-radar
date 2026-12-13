@@ -79,3 +79,33 @@ def test_limit_caps_the_batch(db_session):
         add(db_session, f"d{n}", status="reading")
     stats = summarize_library(db_session, Provider(), limit=2)
     assert (stats.pending, stats.summarized) == (3, 2)
+
+
+def test_recent_articles_are_summarized_once(db_session):
+    from datetime import UTC, datetime, timedelta
+
+    from backend.app.services.library_summaries import summarize_recent_articles
+
+    repo = DocumentRepository(db_session)
+    now = datetime.now(UTC)
+    for title, kind, age in [
+        ("new article", "article", 1),
+        ("old article", "article", 40),
+        ("new paper", "research", 1),
+    ]:
+        repo.create(
+            title=title,
+            content_type=kind,
+            status="active",
+            abstract="text",
+            published_at=now - timedelta(days=age),
+        )
+    db_session.commit()
+    provider = Provider()
+
+    first = summarize_recent_articles(db_session, provider)
+    again = summarize_recent_articles(db_session, provider)
+
+    assert (first.pending, first.summarized) == (1, 1)
+    assert again.pending == 0
+    assert provider.calls == 1

@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from database.models.ai_analysis import AIAnalysis
@@ -27,6 +28,8 @@ from intelligence.summarization.digest import (
 
 logger = logging.getLogger(__name__)
 DEFAULT_LIMIT = 20
+RECENT_LIMIT = 25
+RECENT_DAYS = 7
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,23 +39,57 @@ class LibrarySummaryStats:
     failed: int
 
 
+def _summarized_ids():
+    return select(AIAnalysis.document_id).where(
+        AIAnalysis.analysis_type == ANALYSIS_TYPE
+    )
+
+
 def summarize_library(
     session: Session, provider: LLMProvider, *, limit: int = DEFAULT_LIMIT
 ) -> LibrarySummaryStats:
-    summarized_ids = select(AIAnalysis.document_id).where(
-        AIAnalysis.analysis_type == ANALYSIS_TYPE
-    )
     documents = list(
         session.scalars(
             select(Document)
             .join(UserLibrary, UserLibrary.document_id == Document.id)
             .where(
                 UserLibrary.status != "discarded",
-                Document.id.not_in(summarized_ids),
+                Document.id.not_in(_summarized_ids()),
             )
             .order_by(UserLibrary.updated_at.desc())
         )
     )
+    return _summarize(session, provider, documents, limit)
+
+
+def summarize_recent_articles(
+    session: Session,
+    provider: LLMProvider,
+    *,
+    limit: int = RECENT_LIMIT,
+    days: int = RECENT_DAYS,
+) -> LibrarySummaryStats:
+    """Summaries for the newest blog/newsletter articles, newest first."""
+    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=days)
+    moment = func.coalesce(Document.published_at, Document.discovered_at)
+    documents = list(
+        session.scalars(
+            select(Document)
+            .where(
+                Document.content_type == "article",
+                Document.status == "active",
+                moment >= since,
+                Document.id.not_in(_summarized_ids()),
+            )
+            .order_by(moment.desc())
+        )
+    )
+    return _summarize(session, provider, documents, limit)
+
+
+def _summarize(
+    session: Session, provider: LLMProvider, documents: list[Document], limit: int
+) -> LibrarySummaryStats:
     texts = {d.id: source_text(session, d) for d in documents}
     documents = [d for d in documents if texts[d.id]]
     batch = documents[:limit]

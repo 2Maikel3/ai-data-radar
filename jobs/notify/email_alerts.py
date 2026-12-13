@@ -134,6 +134,11 @@ def send(message: EmailMessage) -> None:
             smtp.send_message(message)
 
 
+def send_weekly(markdown: str) -> None:
+    message = build_message({}, weekly=markdown)
+    send(message)
+
+
 def run(session: Session, weekly: str | None = None) -> str:
     if not is_configured():
         return "skipped: email not configured"
