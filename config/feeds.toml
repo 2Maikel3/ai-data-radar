@@ -94,6 +94,71 @@ name = "DuckDB Blog"
 url = "https://duckdb.org/feed.xml"
 categories = ["data-engineering", "databases"]
 
+[[feed]]
+name = "Google Research Blog"
+url = "https://research.google/blog/rss/"
+categories = ["machine-learning", "artificial-intelligence"]
+
+[[feed]]
+name = "Meta Engineering"
+url = "https://engineering.fb.com/feed/"
+categories = ["software-engineering", "artificial-intelligence"]
+
+[[feed]]
+name = "Apple Machine Learning Research"
+url = "https://machinelearning.apple.com/rss.xml"
+categories = ["machine-learning"]
+
+[[feed]]
+name = "Lilian Weng (Lil Log)"
+url = "https://lilianweng.github.io/index.xml"
+categories = ["machine-learning", "artificial-intelligence"]
+
+[[feed]]
+name = "Andrej Karpathy"
+url = "https://karpathy.bearblog.dev/feed/"
+categories = ["machine-learning"]
+
+[[feed]]
+name = "Interconnects (Nathan Lambert)"
+url = "https://www.interconnects.ai/feed"
+categories = ["artificial-intelligence", "machine-learning"]
+
+[[feed]]
+name = "The Sequence"
+url = "https://thesequence.substack.com/feed"
+categories = ["machine-learning", "artificial-intelligence"]
+
+[[feed]]
+name = "fast.ai"
+url = "https://www.fast.ai/index.xml"
+categories = ["machine-learning"]
+
+[[feed]]
+name = "OReilly Radar"
+url = "https://www.oreilly.com/radar/feed/"
+categories = ["artificial-intelligence", "software-engineering"]
+
+[[feed]]
+name = "Spotify Engineering"
+url = "https://engineering.atspotify.com/feed/"
+categories = ["software-engineering", "data-engineering"]
+
+[[feed]]
+name = "Airbnb Engineering"
+url = "https://medium.com/feed/airbnb-engineering"
+categories = ["software-engineering", "data-engineering"]
+
+[[feed]]
+name = "MotherDuck Blog"
+url = "https://motherduck.com/rss.xml"
+categories = ["data-engineering", "databases"]
+
+[[feed]]
+name = "ClickHouse Blog"
+url = "https://clickhouse.com/rss.xml"
+categories = ["data-engineering", "databases"]
+
 [[hacker_news]]
 query = "LLM"
 min_points = 150
