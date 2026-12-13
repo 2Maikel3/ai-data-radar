@@ -77,3 +77,7 @@ email alerts and the GitHub token are opt-in.
 Built incrementally with an AI pair programmer; design decisions are recorded in
 `docs/adr/`. Content collected from third-party sources stays in the local database and is
 not part of this repository.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
