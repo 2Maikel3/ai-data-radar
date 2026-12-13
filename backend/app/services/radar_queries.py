@@ -21,6 +21,8 @@ from database.models.ai_analysis import AIAnalysis
 from database.models.category import Category
 from database.models.document import Document
 from database.models.document_category import DocumentCategory
+from database.models.document_entity import DocumentEntity
+from database.models.entity import Entity
 from database.models.ingestion_run import IngestionRun
 from database.models.note import Note
 from database.models.source import Source
@@ -64,6 +66,7 @@ class DocumentSummary:
     ai_summary: AIAnalysis | None
     library: UserLibrary | None = None
     notes: tuple[Note, ...] = ()
+    entities: tuple[str, ...] = ()
 
 
 def _escape_like(value: str) -> str:
@@ -144,6 +147,15 @@ def _attach(session: Session, documents: list[Document]) -> list[DocumentSummary
     ):
         notes[note.document_id].append(note)
 
+    entity_names: dict[UUID, list[str]] = {i: [] for i in ids}
+    for document_id, name in session.execute(
+        select(DocumentEntity.document_id, Entity.name)
+        .join(Entity, Entity.id == DocumentEntity.entity_id)
+        .where(DocumentEntity.document_id.in_(ids))
+        .order_by(Entity.name)
+    ):
+        entity_names[document_id].append(name)
+
     return [
         DocumentSummary(
             d,
@@ -151,6 +163,7 @@ def _attach(session: Session, documents: list[Document]) -> list[DocumentSummary
             summaries.get(d.id),
             library.get(d.id),
             tuple(notes[d.id]),
+            tuple(entity_names[d.id]),
         )
         for d in documents
     ]
@@ -330,7 +343,22 @@ def liked_topic_slugs(session: Session) -> set[str]:
         )
         return {slug for (slug,) in rows}
 
-    return TopicPreferences(topics(LIKED_STATUSES), topics(DISLIKED_STATUSES))
+    def entities(statuses: set[str]) -> set[str]:
+        rows = session.execute(
+            select(Entity.name)
+            .join(DocumentEntity, DocumentEntity.entity_id == Entity.id)
+            .join(UserLibrary, UserLibrary.document_id == DocumentEntity.document_id)
+            .where(UserLibrary.status.in_(statuses))
+            .distinct()
+        )
+        return {name for (name,) in rows}
+
+    return TopicPreferences(
+        topics(LIKED_STATUSES),
+        topics(DISLIKED_STATUSES),
+        entities(LIKED_STATUSES),
+        entities(DISLIKED_STATUSES),
+    )
 
 
 def score_summary(item: DocumentSummary, liked: set[str]) -> Relevance:
@@ -341,4 +369,5 @@ def score_summary(item: DocumentSummary, liked: set[str]) -> Relevance:
         published_at=document.published_at,
         topics=[c.slug for c in item.categories],
         liked=liked,
+        entities=item.entities,
     )

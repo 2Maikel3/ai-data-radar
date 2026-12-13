@@ -101,3 +101,23 @@ def test_discarded_topics_lower_interest():
         score_document(liked=TopicPreferences(), **common).components["interest"]
         is None
     )
+
+
+def test_entity_preferences_raise_and_lower_interest():
+    from datetime import UTC, datetime
+
+    from intelligence.ranking.relevance import TopicPreferences, score_document
+
+    prefs = TopicPreferences(liked_entities={"DuckDB"}, disliked_entities={"Sora"})
+    base = {
+        "content_type": "article",
+        "title": "x",
+        "published_at": datetime.now(UTC),
+        "topics": ["databases"],
+        "liked": prefs,
+    }
+    liked = score_document(entities=["DuckDB"], **base)
+    disliked = score_document(entities=["Sora"], **base)
+    assert liked.components["interest"] == 1.0
+    assert disliked.components["interest"] == 0.0
+    assert liked.score > disliked.score

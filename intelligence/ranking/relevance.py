@@ -24,7 +24,7 @@ Heuristics (all in this file so they are easy to tune):
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -72,9 +72,11 @@ class TopicPreferences(set[str]):
     keeps working unchanged.
     """
 
-    def __init__(self, liked=(), disliked=()):
+    def __init__(self, liked=(), disliked=(), liked_entities=(), disliked_entities=()):
         super().__init__(liked)
         self.disliked: frozenset[str] = frozenset(disliked)
+        self.liked_entities: frozenset[str] = frozenset(liked_entities)
+        self.disliked_entities: frozenset[str] = frozenset(disliked_entities)
 
 
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
@@ -120,13 +122,28 @@ def _ai_data(topics: Iterable[str]) -> float | None:
     return max(values) if values else None
 
 
-def _interest(topics: list[str], liked_topics: set[str]) -> float | None:
-    disliked = getattr(liked_topics, "disliked", frozenset())
-    if not topics or not (liked_topics or disliked):
+def _share_interest(items: list[str], liked: set | frozenset, disliked) -> float | None:
+    if not items or not (liked or disliked):
         return None
-    liked_share = sum(t in liked_topics for t in topics) / len(topics)
-    disliked_share = sum(t in disliked for t in topics) / len(topics)
+    liked_share = sum(t in liked for t in items) / len(items)
+    disliked_share = sum(t in disliked for t in items) / len(items)
     return max(0.0, liked_share - disliked_share)
+
+
+def _interest(
+    topics: list[str], liked_topics: set[str], entities: Sequence[str] = ()
+) -> float | None:
+    """Best of the category match and the entity match (named tools/labs/models)."""
+    by_topic = _share_interest(
+        topics, liked_topics, getattr(liked_topics, "disliked", frozenset())
+    )
+    by_entity = _share_interest(
+        list(entities),
+        getattr(liked_topics, "liked_entities", frozenset()),
+        getattr(liked_topics, "disliked_entities", frozenset()),
+    )
+    found = [v for v in (by_topic, by_entity) if v is not None]
+    return max(found) if found else None
 
 
 def liked_topics(entries: Iterable[tuple[str, Iterable[str]]]) -> set[str]:
@@ -143,6 +160,7 @@ def score_document(
     published_at: datetime | None,
     topics: list[str],
     liked: set[str] | None = None,
+    entities: Sequence[str] = (),
     now: datetime | None = None,
 ) -> Relevance:
     components: dict[str, float | None] = {
@@ -151,7 +169,7 @@ def score_document(
         "ai_data": _ai_data(topics),
         "applicability": APPLICABILITY.get(content_type),
         "evidence": EVIDENCE.get(content_type),
-        "interest": _interest(topics, liked if liked is not None else set()),
+        "interest": _interest(topics, liked if liked is not None else set(), entities),
     }
     available = {k: v for k, v in components.items() if v is not None}
     total_weight = sum(WEIGHTS[k] for k in available)
