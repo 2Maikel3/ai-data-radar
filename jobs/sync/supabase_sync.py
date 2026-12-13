@@ -201,6 +201,7 @@ def sync_all(source: Session, dest: Engine) -> SyncStats:
     """Mirror the tables, then the cloud-only digests and alert matches."""
     from intelligence.alerts.matcher import AlertsConfigError, load_alerts
     from jobs.sync.cloud_extras import sync_extras
+    from jobs.sync.public_extras import sync_public
 
     stats = sync(source, dest)
     try:
@@ -210,7 +211,8 @@ def sync_all(source: Session, dest: Engine) -> SyncStats:
         alerts = []
     digest_dir = Path(settings.storage_dir) / "digests"
     extras = sync_extras(source, dest, digest_dir, alerts)
-    return SyncStats({**stats.inserted, **extras})
+    published = sync_public(source, dest)
+    return SyncStats({**stats.inserted, **extras, **published})
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -33,12 +33,18 @@ def _excerpt(text: str | None) -> str | None:
 
 
 def build_weekly_markdown(
-    session: Session, *, now: datetime | None = None, days: int = 7
+    session: Session,
+    *,
+    now: datetime | None = None,
+    days: int = 7,
+    public: bool = False,
 ) -> str:
+    """The weekly digest. ``public=True`` leaves out everything personal: the
+    ranking ignores the user's liked topics and the saved-items section is dropped."""
     now = now or datetime.now(UTC)
     since = now - timedelta(days=days)
     items = queries.documents_since(session, since)
-    liked = queries.liked_topic_slugs(session)
+    liked = set() if public else queries.liked_topic_slugs(session)
     scored = sorted(
         ((queries.score_summary(i, liked), i) for i in items),
         key=lambda pair: pair[0].score,
@@ -58,8 +64,12 @@ def build_weekly_markdown(
         f"# Resumen semanal · {since.date().isoformat()} a {now.date().isoformat()}",
         "",
         (
-            "_Generado sin IA a partir de tus datos: la relevancia es una puntuación por "
-            "reglas, no una medida de calidad; los resúmenes son los que ya había "
+            "_Generado sin IA a partir de los datos del radar: la relevancia es una "
+            "puntuación por reglas, no una medida de calidad; los resúmenes son los que "
+            "ya había generado el modelo local._"
+            if public
+            else "_Generado sin IA a partir de tus datos: la relevancia es una puntuación "
+            "por reglas, no una medida de calidad; los resúmenes son los que ya había "
             "generado el modelo local._"
         ),
         "",
@@ -107,7 +117,7 @@ def build_weekly_markdown(
             lines.append(f"- **{t.name}**: {t.current} documentos ({change})")
         lines.append("")
 
-    saved = [i for i in items if i.library is not None]
+    saved = [] if public else [i for i in items if i.library is not None]
     if saved:
         lines += ["## Lo que has guardado esta semana", ""]
         lines += [f"- {i.document.title} ({i.library.status})" for i in saved]
