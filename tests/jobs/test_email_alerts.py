@@ -24,6 +24,8 @@ def configure(monkeypatch, tmp_path):
 
 def test_not_configured_sends_nothing(db_session, monkeypatch):
     monkeypatch.setattr(settings, "smtp_password", None)
+    monkeypatch.setattr(settings, "resend_api_key", None)
+    monkeypatch.setattr(settings, "alert_email_to", None)
     assert email_alerts.run(db_session).startswith("skipped")
 
 
