@@ -1,5 +1,11 @@
 # AI & Data Radar
 
+**Live demo / Demo en vivo:** [ai-data-radar-public-2-maikel3.vercel.app](https://ai-data-radar-public-2-maikel3.vercel.app)
+(public, read-only: latest items, trends and weekly digest / pública y de solo lectura:
+lo último, tendencias y resumen semanal). There is also a private mobile app
+(`mobile/`, login required) and the full local panel (`web/`) / También hay una app móvil
+privada (`mobile/`, con login) y el panel local completo (`web/`).
+
 **EN** — A local-first personal radar for AI, machine learning, data science and data
 engineering news. It collects from trusted sources, deduplicates, ranks by relevance,
 answers questions over what it collected (RAG) and mirrors the data to the cloud for

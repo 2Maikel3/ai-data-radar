@@ -33,9 +33,24 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </nav>
       <main className="flex-1 pb-8">{children}</main>
       <footer className="border-t border-stone-200 py-4 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
-        Radar de novedades en IA, ciencia de datos e ingeniería. Solo se muestran título, enlace y un
-        extracto breve; el contenido es de sus autores y se lee en la fuente. Los resúmenes marcados
-        «IA» son interpretaciones automáticas, no el texto del autor.
+        <p>
+          Radar de novedades en IA, ciencia de datos e ingeniería. Contenido de sus respectivas
+          fuentes, enlazado al original: aquí solo se muestran título, enlace y un extracto breve,
+          y el texto completo se lee siempre en la fuente. Los resúmenes marcados «IA» son
+          interpretaciones automáticas, no el texto del autor.
+        </p>
+        <p className="mt-2">
+          ¿Eres autor o editor y quieres que retiremos una fuente o un contenido? Abre una incidencia en{" "}
+          <a
+            href="https://github.com/2Maikel3/ai-data-radar/issues"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
+            GitHub
+          </a>{" "}
+          y lo quitamos.
+        </p>
       </footer>
     </div>
   );
