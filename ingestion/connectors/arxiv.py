@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import time
 from dataclasses import asdict, dataclass
@@ -14,6 +15,8 @@ ATOM_NS = "http://www.w3.org/2005/Atom"
 ARXIV_NS = "http://arxiv.org/schemas/atom"
 OPENSEARCH_NS = "http://a9.com/-/spec/opensearch/1.1/"
 NS = {"atom": ATOM_NS, "arxiv": ARXIV_NS, "opensearch": OPENSEARCH_NS}
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_API_URL = "https://export.arxiv.org/api/query"
 MAX_PAGE_SIZE = 2000
@@ -211,6 +214,8 @@ class ArxivClient:
         # arXiv deep pages can take well over 30s under load.
         timeout: float = 90.0,
         delay_seconds: float = 3.0,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 10.0,
         http_client: httpx.Client | None = None,
     ) -> None:
         if not 1 <= page_size <= MAX_PAGE_SIZE:
@@ -219,10 +224,14 @@ class ArxivClient:
             raise ValueError("timeout must be positive")
         if delay_seconds < 0:
             raise ValueError("delay_seconds cannot be negative")
+        if max_retries < 0:
+            raise ValueError("max_retries cannot be negative")
 
         self.api_url = api_url
         self.page_size = page_size
         self.delay_seconds = delay_seconds
+        self.max_retries = max_retries
+        self.retry_backoff_seconds = retry_backoff_seconds
         self._owns_client = http_client is None
         self._client = http_client or httpx.Client(
             timeout=timeout,
@@ -271,13 +280,7 @@ class ArxivClient:
                 "sortBy": sort_by,
                 "sortOrder": sort_order,
             }
-            try:
-                response = self._client.get(self.api_url, params=params)
-                response.raise_for_status()
-                page = parse_feed(response.content)
-            except httpx.HTTPError as exc:
-                raise ArxivAPIError(f"arXiv API request failed: {exc}") from exc
-
+            page = self._fetch_page(params)
             records.extend(page)
             if len(page) < requested:
                 break
@@ -286,3 +289,33 @@ class ArxivClient:
                 time.sleep(self.delay_seconds)
 
         return records[:max_results]
+
+    def _fetch_page(self, params: dict) -> list[ArxivRecord]:
+        """GET one page, retrying timeouts, dropped connections, 429 and 5xx."""
+        attempt = 0
+        while True:
+            try:
+                response = self._client.get(self.api_url, params=params)
+                response.raise_for_status()
+                return parse_feed(response.content)
+            except httpx.HTTPError as exc:
+                transient = isinstance(exc, httpx.TransportError) or (
+                    isinstance(exc, httpx.HTTPStatusError)
+                    and (
+                        exc.response.status_code == 429
+                        or exc.response.status_code >= 500
+                    )
+                )
+                if not transient or attempt >= self.max_retries:
+                    raise ArxivAPIError(f"arXiv API request failed: {exc}") from exc
+                attempt += 1
+                wait = self.retry_backoff_seconds * attempt
+                logger.warning(
+                    "arXiv request failed (%s); retry %d/%d in %.0fs",
+                    exc,
+                    attempt,
+                    self.max_retries,
+                    wait,
+                )
+                if wait:
+                    time.sleep(wait)

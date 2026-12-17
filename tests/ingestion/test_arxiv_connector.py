@@ -122,3 +122,61 @@ def test_search_rejects_invalid_arguments():
             client.search("cat:cs.AI", max_results=30001)
         with pytest.raises(ValueError):
             client.search("cat:cs.AI", start=-1)
+
+
+def test_client_retries_transient_failures():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("The read operation timed out", request=request)
+        if len(calls) == 2:
+            return httpx.Response(503)
+        return httpx.Response(200, text=make_feed(ATOM_ENTRY))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = ArxivClient(
+            http_client=http_client, delay_seconds=0, retry_backoff_seconds=0
+        )
+        records = client.search("cat:cs.AI", max_results=10)
+
+    assert len(calls) == 3
+    assert len(records) == 1
+
+
+def test_client_gives_up_after_max_retries():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.ReadTimeout("The read operation timed out", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = ArxivClient(
+            http_client=http_client,
+            delay_seconds=0,
+            max_retries=1,
+            retry_backoff_seconds=0,
+        )
+        with pytest.raises(ArxivAPIError, match="timed out"):
+            client.search("cat:cs.AI", max_results=10)
+
+    assert len(calls) == 2
+
+
+def test_client_does_not_retry_client_errors():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(400)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = ArxivClient(
+            http_client=http_client, delay_seconds=0, retry_backoff_seconds=0
+        )
+        with pytest.raises(ArxivAPIError):
+            client.search("cat:cs.AI", max_results=10)
+
+    assert len(calls) == 1
