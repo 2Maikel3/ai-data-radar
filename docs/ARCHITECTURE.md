@@ -220,7 +220,7 @@ must be revisited if implementation evidence justifies a change.
 What exists today, versus the target design above.
 
 ```
- launchd 7:30 ──► jobs.ingestion.daily
+ launchd 7:30 / login / wake ──► jobs.ingestion.daily (once a day)
                    │
                    ├─ arXiv connector ───────┐
                    ├─ GitHub Releases ───────┤  normalize ► identifiers ► dedupe

@@ -24,6 +24,6 @@
     <key>StandardErrorPath</key>
     <string>__PROJECT_ROOT__/storage/logs/daily-ingestion.log</string>
     <key>RunAtLoad</key>
-    <false/>
+    <true/>
 </dict>
 </plist>

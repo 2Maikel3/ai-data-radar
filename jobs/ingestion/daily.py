@@ -14,6 +14,9 @@ from __future__ import annotations
 import argparse
 import fcntl
 import logging
+import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -47,7 +50,7 @@ from intelligence.entities.tagger import (
 )
 from intelligence.summarization.weekly import build_weekly_markdown
 from jobs.reports.weekly_digest import WEEKLY_DIR, due_week
-from jobs.status import notify, write_status
+from jobs.status import notify, read_status, write_status
 
 logger = logging.getLogger("jobs.ingestion.daily")
 
@@ -208,9 +211,23 @@ def cloud_sync_task() -> IngestionTask:
             return TaskOutcome(
                 "cloud_sync", "completed", "skipped: SUPABASE_DB_URL not set"
             )
+        from sqlalchemy.exc import OperationalError
+
         from jobs.sync.supabase_sync import cloud_engine, sync_all
 
-        stats = sync_all(session, cloud_engine(settings.supabase_db_url))
+        engine = cloud_engine(settings.supabase_db_url)
+        try:
+            stats = sync_all(session, engine)
+        except OperationalError as exc:
+            # A dropped connection (pooler restart, network blip, laptop
+            # sleep) leaves the pool with dead sockets. The sync is
+            # idempotent, so start over once on fresh connections.
+            logger.warning("cloud_sync connection lost, retrying once: %s", exc.orig)
+            engine.dispose()
+            session.rollback()
+            stats = sync_all(session, engine)
+        finally:
+            engine.dispose()
         return TaskOutcome("cloud_sync", "completed", f"rows_sent={stats.total}")
 
     return run
@@ -365,6 +382,30 @@ def run_tasks(
 
 
 @contextmanager
+def keep_awake() -> Iterator[None]:
+    """Hold a macOS idle-sleep assertion for the duration of the run.
+
+    launchd fires a missed StartCalendarInterval on the next wake, which on a
+    laptop is often a few-second "dark wake": without an assertion the Mac
+    goes back to sleep mid-request and the open connections die (arXiv read
+    timeout, Supabase "server closed the connection"). No-op off macOS.
+    """
+    caffeinate = shutil.which("caffeinate") if sys.platform == "darwin" else None
+    process = None
+    if caffeinate:
+        try:
+            process = subprocess.Popen([caffeinate, "-i", "-w", str(os.getpid())])
+        except OSError as exc:
+            logger.warning("caffeinate unavailable: %s", exc)
+    try:
+        yield
+    finally:
+        if process is not None:
+            process.terminate()
+            process.wait(timeout=5)
+
+
+@contextmanager
 def single_instance_lock(path: Path) -> Iterator[bool]:
     """Yield True if the lock was acquired, False if another run holds it."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -378,6 +419,15 @@ def single_instance_lock(path: Path) -> Iterator[bool]:
             yield True
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def ran_today(storage_dir: Path, now: datetime | None = None) -> bool:
+    """True if a run already finished today (local calendar day)."""
+    finished = read_status(storage_dir).finished_at
+    if finished is None:
+        return False
+    today = (now or datetime.now()).astimezone().date()
+    return finished.astimezone().date() == today
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -396,6 +446,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-backup", action="store_true")
     parser.add_argument("--backup-keep", type=int, default=14)
     parser.add_argument("--no-digest", action="store_true")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="run even if today's run already finished",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -426,9 +481,14 @@ def main(argv: list[str] | None = None) -> int:
     tasks.append(("email_alerts", email_alerts_task()))
     tasks.append(("cloud_sync", cloud_sync_task()))
 
-    with single_instance_lock(args.lock_path) as acquired:
+    with keep_awake(), single_instance_lock(args.lock_path) as acquired:
         if not acquired:
             logger.warning("Another daily ingestion is running; exiting")
+            return 0
+        # launchd starts the job at login/boot and at the scheduled time (or
+        # on the first wake after it): whichever comes first does the day's run.
+        if not args.force and ran_today(Path(settings.storage_dir)):
+            logger.info("Daily ingestion already ran today; exiting")
             return 0
         outcomes = run_tasks(tasks, SessionLocal)
         write_status(Path(settings.storage_dir), outcomes)
